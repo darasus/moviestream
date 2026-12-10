@@ -1,0 +1,33 @@
+name: Movies
+options:
+  bundleIdPrefix: dev.moviestream
+  deploymentTarget:
+    tvOS: "17.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  Movies:
+    type: application
+    platform: tvOS
+    sources: [Movies]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.moviestream.tv
+        ASSETCATALOG_COMPILER_APPICON_NAME: "App Icon & Top Shelf Image"
+        TARGETED_DEVICE_FAMILY: "3"
+    info:
+      path: Movies/Info.plist
+      properties:
+        CFBundleDisplayName: Movies
+        UILaunchScreen: {}
+        UIRequiredDeviceCapabilities: [arm64]
+        UIUserInterfaceStyle: Dark
+        # The server is plain HTTP on your own network.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+        NSLocalNetworkUsageDescription: Movies looks for the movie server on your computer.
+        NSBonjourServices: [_moviestream._tcp]

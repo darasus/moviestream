@@ -1,0 +1,428 @@
+package main
+
+import (
+	"crypto/sha1"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Status says whether a movie can be played on Apple TV right now.
+type Status string
+
+const (
+	StatusReady     Status = "ready"      // plays now
+	StatusNeedsPrep Status = "needs_prep" // has to be repackaged first; starts when someone opens it
+	StatusQueued    Status = "queued"     // waiting for another movie to finish preparing
+	StatusPreparing Status = "preparing"  // ffmpeg is working on it
+	StatusFailed    Status = "failed"
+)
+
+var errNotFound = errors.New("not found")
+
+type Sidecar struct {
+	Path string
+	Lang string // as written in the file name, e.g. "en" in Movie.en.srt
+}
+
+type Movie struct {
+	ID       string
+	RelPath  string
+	AbsPath  string
+	Title    string
+	Year     int
+	Size     int64
+	ModTime  time.Time
+	Stamp    string // changes when the file (or its subtitles) change
+	Duration float64
+	Direct   bool // the original file plays on Apple TV as is
+	Probe    *Probe
+	Sidecars []Sidecar
+	Poster   string
+
+	// Guarded by Library.mu once the movie is in the library.
+	Status   Status
+	Progress float64
+	Err      string
+}
+
+// MovieView is what the API returns for a movie.
+type MovieView struct {
+	ID        string  `json:"id"`
+	Title     string  `json:"title"`
+	Year      int     `json:"year,omitempty"`
+	Duration  float64 `json:"duration"`
+	Size      int64   `json:"size"`
+	Added     int64   `json:"added"` // unix seconds
+	Status    Status  `json:"status"`
+	Progress  float64 `json:"progress"`
+	Error     string  `json:"error,omitempty"`
+	StreamURL string  `json:"streamURL"`
+	ThumbURL  string  `json:"thumbURL"`
+}
+
+func (m *Movie) view() MovieView {
+	return MovieView{
+		ID: m.ID, Title: m.Title, Year: m.Year, Duration: m.Duration, Size: m.Size,
+		Added: m.ModTime.Unix(), Status: m.Status, Progress: m.Progress, Error: m.Err,
+		StreamURL: "/stream/" + m.ID,
+		ThumbURL:  "/thumb/" + m.ID + "?v=" + shortHash(m.Stamp + m.Poster)[:6],
+	}
+}
+
+type Library struct {
+	root, cache string
+	prepareAll  bool
+
+	mu      sync.Mutex
+	movies  map[string]*Movie
+	queue   []string
+	current *exec.Cmd
+
+	wake       chan struct{}
+	thumbSlots chan struct{}
+}
+
+func NewLibrary(root, cache string, prepareAll bool) *Library {
+	return &Library{
+		root: root, cache: cache, prepareAll: prepareAll,
+		movies:     map[string]*Movie{},
+		wake:       make(chan struct{}, 1),
+		thumbSlots: make(chan struct{}, 2),
+	}
+}
+
+var videoExts = map[string]bool{
+	".mp4": true, ".m4v": true, ".mov": true, ".mkv": true, ".avi": true, ".webm": true,
+	".ts": true, ".m2ts": true, ".mts": true, ".wmv": true, ".flv": true, ".mpg": true, ".mpeg": true,
+}
+
+func (l *Library) cacheDir(id string) string { return filepath.Join(l.cache, id) }
+
+func (l *Library) RescanEvery(d time.Duration) {
+	for range time.Tick(d) {
+		l.Scan()
+	}
+}
+
+// Scan walks the movies folder, keeps what hasn't changed and probes what's new.
+func (l *Library) Scan() {
+	type found struct {
+		rel, abs string
+		info     fs.FileInfo
+		sidecars []Sidecar
+		poster   string
+	}
+	var files []found
+	dirs := map[string][]fs.DirEntry{}
+	_ = filepath.WalkDir(l.root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		name := d.Name()
+		if strings.HasPrefix(name, ".") && path != l.root {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() || !videoExts[strings.ToLower(filepath.Ext(name))] {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return nil
+		}
+		// Skip the "sample" clips that come with many downloads.
+		if strings.Contains(strings.ToLower(name), "sample") && info.Size() < 300<<20 {
+			return nil
+		}
+		dir := filepath.Dir(path)
+		entries, ok := dirs[dir]
+		if !ok {
+			entries, _ = os.ReadDir(dir)
+			dirs[dir] = entries
+		}
+		rel, _ := filepath.Rel(l.root, path)
+		files = append(files, found{
+			rel: filepath.ToSlash(rel), abs: path, info: info,
+			sidecars: findSidecars(name, dir, entries),
+			poster:   findPoster(name, dir, entries),
+		})
+		return nil
+	})
+
+	l.mu.Lock()
+	old := l.movies
+	l.mu.Unlock()
+
+	next := make(map[string]*Movie, len(files))
+	posters := map[string]string{}
+	var fresh []*Movie
+	for _, f := range files {
+		id := shortHash(f.rel)
+		stamp := makeStamp(f.info, f.sidecars)
+		if m, ok := old[id]; ok && m.Stamp == stamp {
+			next[id] = m
+			posters[id] = f.poster
+			continue
+		}
+		title, year := parseTitle(filepath.Base(f.rel))
+		m := &Movie{
+			ID: id, RelPath: f.rel, AbsPath: f.abs, Title: title, Year: year,
+			Size: f.info.Size(), ModTime: f.info.ModTime(), Stamp: stamp,
+			Sidecars: f.sidecars, Poster: f.poster,
+		}
+		next[id] = m
+		fresh = append(fresh, m)
+	}
+
+	// Probing runs ffprobe, so do a few at a time, outside the lock.
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, 4)
+	for _, m := range fresh {
+		wg.Add(1)
+		slots <- struct{}{}
+		go func(m *Movie) {
+			defer wg.Done()
+			defer func() { <-slots }()
+			l.setup(m)
+		}(m)
+	}
+	wg.Wait()
+
+	l.mu.Lock()
+	for id, p := range posters {
+		next[id].Poster = p
+	}
+	removed := 0
+	for id := range old {
+		if _, ok := next[id]; !ok {
+			removed++
+		}
+	}
+	l.movies = next
+	for _, m := range fresh {
+		if m.Status == StatusQueued {
+			l.queue = append(l.queue, m.ID)
+		}
+	}
+	l.mu.Unlock()
+	l.signal()
+
+	if len(old) > 0 && (len(fresh) > 0 || removed > 0) {
+		log.Printf("Library updated: %d movies (%d new or changed, %d removed)", len(next), len(fresh), removed)
+	}
+}
+
+// setup reads a movie's details (cached) and decides whether it plays as is.
+func (l *Library) setup(m *Movie) {
+	dir := l.cacheDir(m.ID)
+	// Throw away converted copies and thumbnails made from an older version of the file.
+	if b, err := os.ReadFile(filepath.Join(dir, "stamp")); err != nil || string(b) != m.Stamp {
+		_ = os.RemoveAll(dir)
+		_ = os.MkdirAll(dir, 0o755)
+		_ = os.WriteFile(filepath.Join(dir, "stamp"), []byte(m.Stamp), 0o644)
+	}
+	p, err := loadOrProbe(m.AbsPath, filepath.Join(dir, "probe.json"))
+	if err != nil {
+		m.Status, m.Err = StatusFailed, "couldn't read this file: "+err.Error()
+		log.Printf("Skipping %s: %v", m.RelPath, err)
+		return
+	}
+	m.Probe = p
+	m.Duration = p.duration()
+	m.Direct = len(m.Sidecars) == 0 && p.playsAsIs(filepath.Ext(m.AbsPath))
+	switch {
+	case m.Direct || fileExists(filepath.Join(dir, "movie.mp4")):
+		m.Status, m.Progress = StatusReady, 1
+	case p.video() == nil:
+		m.Status, m.Err = StatusFailed, "this file has no video"
+	case l.prepareAll:
+		m.Status = StatusQueued
+	default:
+		m.Status = StatusNeedsPrep
+	}
+}
+
+func (l *Library) Count() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.movies)
+}
+
+func (l *Library) List() []MovieView {
+	l.mu.Lock()
+	out := make([]MovieView, 0, len(l.movies))
+	for _, m := range l.movies {
+		out = append(out, m.view())
+	}
+	l.mu.Unlock()
+	sort.Slice(out, func(i, j int) bool {
+		a, b := strings.ToLower(out[i].Title), strings.ToLower(out[j].Title)
+		if a != b {
+			return a < b
+		}
+		return out[i].Year < out[j].Year
+	})
+	return out
+}
+
+func (l *Library) Get(id string) (MovieView, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	m, ok := l.movies[id]
+	if !ok {
+		return MovieView{}, false
+	}
+	return m.view(), true
+}
+
+// StreamFile returns the file to stream for a movie: the original, the
+// converted copy, or "" if it isn't ready yet.
+func (l *Library) StreamFile(id string) (string, MovieView, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	m, ok := l.movies[id]
+	if !ok {
+		return "", MovieView{}, errNotFound
+	}
+	switch {
+	case m.Status != StatusReady:
+		return "", m.view(), nil
+	case m.Direct:
+		return m.AbsPath, m.view(), nil
+	default:
+		return filepath.Join(l.cacheDir(id), "movie.mp4"), m.view(), nil
+	}
+}
+
+// Thumb returns a picture for the movie: a poster next to the file if there
+// is one, otherwise a frame grabbed from the video.
+func (l *Library) Thumb(id string) (string, error) {
+	l.mu.Lock()
+	m, ok := l.movies[id]
+	var poster, src string
+	var at float64
+	var v *Stream
+	if ok {
+		poster, src, at = m.Poster, m.AbsPath, m.Duration*0.2
+		if m.Probe != nil {
+			v = m.Probe.video()
+		}
+	}
+	l.mu.Unlock()
+	switch {
+	case !ok:
+		return "", errNotFound
+	case poster != "":
+		return poster, nil
+	case v == nil:
+		return "", errNotFound
+	}
+
+	out := filepath.Join(l.cacheDir(id), "thumb.jpg")
+	if fileExists(out) {
+		return out, nil
+	}
+	l.thumbSlots <- struct{}{}
+	defer func() { <-l.thumbSlots }()
+	if fileExists(out) {
+		return out, nil
+	}
+	if at <= 0 {
+		at = 5
+	}
+	tmp := fmt.Sprintf("%s.%d.jpg", out, time.Now().UnixNano())
+	cmd := exec.Command("ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+		"-ss", fmt.Sprintf("%.2f", at), "-i", src, "-map", fmt.Sprintf("0:%d", v.Index),
+		"-frames:v", "1", "-update", "1", "-vf", "scale=640:-2", "-q:v", "4", tmp)
+	if msg, err := cmd.CombinedOutput(); err != nil {
+		_ = os.Remove(tmp)
+		return "", fmt.Errorf("thumbnail: %v: %s", err, strings.TrimSpace(string(msg)))
+	}
+	return out, os.Rename(tmp, out)
+}
+
+func (l *Library) signal() {
+	select {
+	case l.wake <- struct{}{}:
+	default:
+	}
+}
+
+func findSidecars(videoName, dir string, entries []fs.DirEntry) []Sidecar {
+	base := strings.TrimSuffix(videoName, filepath.Ext(videoName))
+	var out []Sidecar
+	for _, e := range entries {
+		n := e.Name()
+		switch strings.ToLower(filepath.Ext(n)) {
+		case ".srt", ".vtt", ".ass", ".ssa":
+		default:
+			continue
+		}
+		stem := strings.TrimSuffix(n, filepath.Ext(n))
+		if stem != base && !strings.HasPrefix(stem, base+".") {
+			continue
+		}
+		lang := ""
+		if rest := strings.TrimPrefix(stem, base+"."); rest != stem {
+			lang = strings.ToLower(strings.Split(rest, ".")[0])
+		}
+		out = append(out, Sidecar{Path: filepath.Join(dir, n), Lang: lang})
+	}
+	return out
+}
+
+func findPoster(videoName, dir string, entries []fs.DirEntry) string {
+	byLower := map[string]string{}
+	videos := 0
+	for _, e := range entries {
+		byLower[strings.ToLower(e.Name())] = e.Name()
+		if videoExts[strings.ToLower(filepath.Ext(e.Name()))] {
+			videos++
+		}
+	}
+	base := strings.ToLower(strings.TrimSuffix(videoName, filepath.Ext(videoName)))
+	stems := []string{base, base + "-poster"}
+	if videos == 1 { // a folder per movie: its poster belongs to this movie
+		stems = append(stems, "poster", "folder", "cover")
+	}
+	for _, s := range stems {
+		for _, ext := range []string{".jpg", ".jpeg", ".png"} {
+			if n, ok := byLower[s+ext]; ok {
+				return filepath.Join(dir, n)
+			}
+		}
+	}
+	return ""
+}
+
+func makeStamp(info fs.FileInfo, sidecars []Sidecar) string {
+	s := fmt.Sprintf("%d|%d", info.Size(), info.ModTime().UnixNano())
+	for _, sc := range sidecars {
+		if fi, err := os.Stat(sc.Path); err == nil {
+			s += fmt.Sprintf("|%s:%d:%d", filepath.Base(sc.Path), fi.Size(), fi.ModTime().UnixNano())
+		}
+	}
+	return s
+}
+
+func shortHash(s string) string {
+	h := sha1.Sum([]byte(s))
+	return hex.EncodeToString(h[:])[:12]
+}
+
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}
