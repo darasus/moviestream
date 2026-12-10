@@ -1,0 +1,17 @@
+[package]
+name = "moviestream-desktop"
+version = "0.1.0"
+edition = "2024"
+description = "Mac app that runs the moviestream server and manages the movie library"
+
+[[bin]]
+name = "movies-server"
+path = "src/main.rs"
+
+[dependencies]
+dirs = "7.0.0"
+gpui-kit = "0.13"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+trash = "5.4.0"
+ureq = { version = "3.6.0", default-features = false }

@@ -1,8 +1,11 @@
 .DS_Store
 
-# Server binary (build it with `go build` in server/)
+# Built programs: the server binary and the bundled desktop app
 /server/moviestream
-/dist/
+dist/
+
+# Rust
+target/
 
 # Xcode
 xcuserdata/

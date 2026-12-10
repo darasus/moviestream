@@ -18,11 +18,12 @@ jobs:
       run:
         working-directory: server
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: server/go.mod
+          cache: false # no dependencies to cache
 
       - name: Check formatting
         run: |
@@ -48,7 +49,7 @@ jobs:
           done
           ls -l ../dist
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: moviestream-server
           path: dist/
@@ -57,7 +58,7 @@ jobs:
     name: Apple TV app
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Show Xcode version
         run: xcodebuild -version
@@ -73,3 +74,48 @@ jobs:
             -scheme Movies \
             -destination "generic/platform=tvOS Simulator" \
             CODE_SIGNING_ALLOWED=NO
+
+  desktop:
+    name: Desktop app (Rust)
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: server/go.mod
+          cache: false
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+
+      # GPUI compiles its Metal shaders at build time; newer Xcode ships the compiler separately.
+      - name: Install the Metal shader compiler if it's missing
+        run: xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+
+      - name: Check formatting
+        run: cargo fmt --check
+
+      - name: Lint
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test
+
+      - name: Build Movies Server.app
+        run: |
+          ./bundle.sh
+          ditto -c -k --keepParent "dist/Movies Server.app" dist/Movies-Server-macOS.zip
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: movies-server-app
+          path: desktop/dist/Movies-Server-macOS.zip

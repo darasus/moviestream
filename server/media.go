@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -249,6 +250,53 @@ func describePlan(m *Movie) string {
 		parts = append(parts, fmt.Sprintf("adding %d subtitle track(s)", n))
 	}
 	return strings.Join(parts, ", ")
+}
+
+var codecNames = map[string]string{
+	"h264": "H.264", "hevc": "HEVC", "mpeg4": "MPEG-4", "mpeg2video": "MPEG-2", "vp9": "VP9",
+	"av1": "AV1", "msmpeg4v3": "DivX", "wmv3": "WMV", "vc1": "VC-1", "eac3": "E-AC-3",
+	"ac3": "AC-3", "aac": "AAC", "dts": "DTS", "truehd": "TrueHD", "mp3": "MP3", "flac": "FLAC",
+	"opus": "Opus", "vorbis": "Vorbis", "alac": "ALAC", "pcm_s16le": "PCM", "pcm_s24le": "PCM",
+}
+
+func codecName(c string) string {
+	if n, ok := codecNames[c]; ok {
+		return n
+	}
+	return strings.ToUpper(c)
+}
+
+// formatSummary describes a file for people, e.g. "MKV · HEVC · DTS 5.1, AC-3 · 2 subtitles".
+func formatSummary(m *Movie) string {
+	parts := []string{strings.ToUpper(strings.TrimPrefix(filepath.Ext(m.AbsPath), "."))}
+	if m.Probe == nil {
+		return parts[0]
+	}
+	if v := m.Probe.video(); v != nil {
+		parts = append(parts, codecName(v.CodecName))
+	}
+	var audio []string
+	for _, a := range m.Probe.audio() {
+		name := codecName(a.CodecName)
+		switch {
+		case a.Channels == 1:
+			name += " mono"
+		case a.Channels > 2:
+			name += fmt.Sprintf(" %d.1", a.Channels-1)
+		}
+		audio = append(audio, name)
+	}
+	if len(audio) > 0 {
+		parts = append(parts, strings.Join(audio, ", "))
+	}
+	switch n := len(m.Probe.textSubtitles()) + len(m.Sidecars); n {
+	case 0:
+	case 1:
+		parts = append(parts, "1 subtitle")
+	default:
+		parts = append(parts, fmt.Sprintf("%d subtitles", n))
+	}
+	return strings.Join(parts, " · ")
 }
 
 // MP4 wants three-letter language codes; subtitle files often use two.

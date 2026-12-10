@@ -114,3 +114,14 @@ func containsSeq(args, seq []string) bool {
 	}
 	return false
 }
+
+func TestFormatSummary(t *testing.T) {
+	m := &Movie{
+		AbsPath:  "/movies/film.mkv",
+		Probe:    probe("matroska,webm", Stream{Index: 0, CodecType: "video", CodecName: "hevc"}, dts, Stream{Index: 2, CodecType: "audio", CodecName: "ac3", Channels: 2}),
+		Sidecars: []Sidecar{{Path: "/movies/film.en.srt", Lang: "en"}},
+	}
+	if got, want := formatSummary(m), "MKV · HEVC · DTS 5.1, AC-3 · 1 subtitle"; got != want {
+		t.Errorf("formatSummary = %q, want %q", got, want)
+	}
+}

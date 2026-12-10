@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -30,6 +31,8 @@ func main() {
 	name := flag.String("name", defaultName(), "server name shown on the TV")
 	prepareAll := flag.Bool("prepare-all", false,
 		"convert every file Apple TV can't play as is, in the background, instead of when it's first opened")
+	stopWithStdin := flag.Bool("stop-with-stdin", false,
+		"shut down when standard input closes (used by the desktop app, so the server never outlives it)")
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "Usage: moviestream [flags] <movies folder>\n\nFlags:\n")
 		flag.PrintDefaults()
@@ -70,6 +73,16 @@ func main() {
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	if *stopWithStdin {
+		// If the app dies, its end of our log pipe closes too; don't let a log line kill us
+		// before we've stopped Bonjour and ffmpeg.
+		signal.Ignore(syscall.SIGPIPE)
+		go func() {
+			_, _ = io.Copy(io.Discard, os.Stdin)
+			log.Printf("The app that started this server has quit; stopping.")
+			sig <- os.Interrupt
+		}()
+	}
 	go func() {
 		<-sig
 		stopAdvertising()

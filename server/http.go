@@ -30,6 +30,11 @@ func newHandler(lib *Library, name string) http.Handler {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such movie"})
 		}
 	})
+	// The desktop app calls this after renaming or deleting files so the list updates right away.
+	mux.HandleFunc("POST /api/rescan", func(w http.ResponseWriter, r *http.Request) {
+		lib.Scan()
+		writeJSON(w, http.StatusOK, lib.List())
+	})
 	mux.HandleFunc("POST /api/movies/{id}/prepare", func(w http.ResponseWriter, r *http.Request) {
 		m, err := lib.Prepare(r.PathValue("id"))
 		if err != nil {

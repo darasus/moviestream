@@ -68,14 +68,26 @@ type MovieView struct {
 	Error     string  `json:"error,omitempty"`
 	StreamURL string  `json:"streamURL"`
 	ThumbURL  string  `json:"thumbURL"`
+
+	// For the desktop app, which manages the files.
+	File   string `json:"file"`             // path inside the movies folder
+	Format string `json:"format,omitempty"` // e.g. "MKV · HEVC · DTS 5.1"
+	Plan   string `json:"plan,omitempty"`   // what converting will do; empty when it plays as is
 }
 
 func (m *Movie) view() MovieView {
+	plan := ""
+	if !m.Direct && m.Probe != nil {
+		plan = describePlan(m)
+	}
 	return MovieView{
 		ID: m.ID, Title: m.Title, Year: m.Year, Duration: m.Duration, Size: m.Size,
 		Added: m.ModTime.Unix(), Status: m.Status, Progress: m.Progress, Error: m.Err,
 		StreamURL: "/stream/" + m.ID,
 		ThumbURL:  "/thumb/" + m.ID + "?v=" + shortHash(m.Stamp + m.Poster)[:6],
+		File:      filepath.ToSlash(m.RelPath),
+		Format:    formatSummary(m),
+		Plan:      plan,
 	}
 }
 
@@ -83,6 +95,7 @@ type Library struct {
 	root, cache string
 	prepareAll  bool
 
+	scanMu  sync.Mutex // one scan at a time
 	mu      sync.Mutex
 	movies  map[string]*Movie
 	queue   []string
@@ -116,6 +129,8 @@ func (l *Library) RescanEvery(d time.Duration) {
 
 // Scan walks the movies folder, keeps what hasn't changed and probes what's new.
 func (l *Library) Scan() {
+	l.scanMu.Lock()
+	defer l.scanMu.Unlock()
 	type found struct {
 		rel, abs string
 		info     fs.FileInfo

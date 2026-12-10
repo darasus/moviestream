@@ -2,10 +2,11 @@
 
 [![Build](https://github.com/darasus/moviestream/actions/workflows/build.yml/badge.svg)](https://github.com/darasus/moviestream/actions/workflows/build.yml)
 
-Two parts:
+Three parts:
 
 - **`server/`**: a small Go program that runs on your Mac and serves a folder of movies.
 - **`tvos/`**: an Apple TV app (SwiftUI) that finds the server by itself, shows your movies, and plays them.
+- **`desktop/`**: a Mac app (Rust, [GPUI](https://www.gpui.rs)) that runs the server for you and manages your movie files.
 
 ## How it works
 
@@ -43,6 +44,31 @@ Options:
 
 The first time it runs, macOS asks whether `moviestream` may accept incoming connections. Click **Allow**. The Mac has to be awake for the TV to stream.
 
+## The Mac app
+
+Instead of running the server in a terminal, you can use **Movies Server**, a Mac app with the server built in.
+
+- **Sharing:** pick your movies folder once, and it starts sharing whenever the app is open. The toolbar shows the address other devices can use. "Stop Sharing" takes the library off the network.
+- **Library:** every movie with its thumbnail, format, length and size, and whether Apple TV plays it as is, needs converting, or is converting right now (with progress). Search filters the list.
+- **Per movie:**
+  - **Convert Now:** start converting ahead of time, instead of when someone first opens it.
+  - **Rename:** renames the file along with its subtitle and poster files.
+  - **Show in Finder.**
+  - **Move to Trash:** takes its subtitle and poster files too, so nothing is left behind, and you can put them back.
+- **Server log:** at the bottom of the window.
+
+Quitting the app stops the server. So does the app crashing or being force-quit: the server watches for that and shuts down too.
+
+Build it (needs Rust, Go, Xcode and ffmpeg):
+
+```bash
+cd desktop && ./bundle.sh
+```
+
+That makes `desktop/dist/Movies Server.app`; drag it to Applications. While working on it, `cargo run -- ~/Movies` runs it against a folder without remembering that folder. Each pipeline run also attaches a zipped build of the app.
+
+The app isn't signed with a developer certificate. If you copy it to another Mac, macOS blocks it the first time; allow it under System Settings → Privacy & Security → Open Anyway.
+
 ## Put the app on your Apple TV
 
 1. Pair the Apple TV with the Mac:
@@ -63,6 +89,7 @@ The app icon and Top Shelf images are drawn by `tvos/scripts/make_icons.swift` (
 
 - **Server:** checks formatting, runs `go vet` and the tests, and builds binaries for macOS and Linux (arm64 and x86-64). They're attached to the run as the `moviestream-server` artifact.
 - **Apple TV app:** builds the app for the tvOS Simulator, without code signing.
+- **Desktop app:** checks formatting, runs clippy and the tests, and builds `Movies Server.app`. The app is attached to the run as the `movies-server-app` artifact.
 
 ## Limits, on purpose
 

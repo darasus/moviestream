@@ -1,0 +1,51 @@
+//! Remembers the movies folder and port between launches.
+
+use serde::{Deserialize, Serialize};
+use std::{fs, path::PathBuf};
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Settings {
+    pub folder: Option<PathBuf>,
+    #[serde(default = "default_port")]
+    pub port: u16,
+}
+
+fn default_port() -> u16 {
+    8765
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            folder: None,
+            port: default_port(),
+        }
+    }
+}
+
+fn file() -> Option<PathBuf> {
+    Some(
+        dirs::config_dir()?
+            .join("Movies Server")
+            .join("settings.json"),
+    )
+}
+
+impl Settings {
+    pub fn load() -> Self {
+        file()
+            .and_then(|f| fs::read_to_string(f).ok())
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self) {
+        let Some(f) = file() else { return };
+        if let Some(dir) = f.parent() {
+            let _ = fs::create_dir_all(dir);
+        }
+        if let Ok(json) = serde_json::to_string_pretty(self) {
+            let _ = fs::write(f, json);
+        }
+    }
+}
