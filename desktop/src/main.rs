@@ -19,12 +19,12 @@ use std::{
 use api::Movie;
 use gpui_kit::{
     component::{
-        ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, Theme, ThemeMode,
-        WindowExt as _,
+        ActiveTheme as _, Disableable as _, StyledExt as _, Theme, ThemeMode, WindowExt as _,
         button::{Button, ButtonVariants as _},
         h_flex,
         input::{Input, InputEvent, InputState},
         notification::Notification,
+        switch::Switch,
         v_flex,
     },
     prelude::FluentBuilder as _,
@@ -36,7 +36,13 @@ use updates::{Installed, State as UpdateState};
 
 actions!(
     movies_server,
-    [Quit, CheckForUpdates, ToggleAutoUpdate, RestartToUpdate]
+    [
+        Quit,
+        OpenSettings,
+        CheckForUpdates,
+        ToggleAutoUpdate,
+        RestartToUpdate
+    ]
 );
 
 /// The app's one window, so menu commands can reach it.
@@ -53,6 +59,8 @@ fn set_menus(auto_update: bool, cx: &mut App) {
     cx.set_menus(vec![Menu {
         name: "MovieStream".into(),
         items: vec![
+            MenuItem::action("Settings…", OpenSettings),
+            MenuItem::separator(),
             MenuItem::action("Check for Updates…", CheckForUpdates),
             MenuItem::action("Check for Updates Automatically", ToggleAutoUpdate)
                 .checked(auto_update),
@@ -70,8 +78,21 @@ fn main() {
             gpui_kit::init(cx);
             // Dark like the Apple TV app, whatever the Mac's appearance.
             Theme::change(ThemeMode::Dark, None, cx);
+            let root = &mut Theme::global_mut(cx).tokens.background;
+            root.color = transparent_black();
+            root.background = transparent_black().into();
 
-            cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
+            cx.bind_keys([
+                KeyBinding::new("cmd-q", Quit, None),
+                KeyBinding::new("cmd-,", OpenSettings, None),
+            ]);
+            cx.on_action(|_: &OpenSettings, cx| {
+                with_view(cx, |this, cx| {
+                    this.show_settings = true;
+                    this.log_scroll.scroll_to_bottom();
+                    cx.notify();
+                })
+            });
             cx.on_action(|_: &Quit, cx| cx.quit());
             cx.on_action(|_: &CheckForUpdates, cx| {
                 with_view(cx, |this, cx| this.check_for_updates(true, cx))
@@ -96,8 +117,11 @@ fn main() {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(TitlebarOptions {
                     title: Some("MovieStream".into()),
-                    ..Default::default()
+                    appears_transparent: true,
+                    traffic_light_position: Some(point(px(20.), px(22.))),
                 }),
+                // macOS blurs what's behind the window; the views lay glass on top.
+                window_background: WindowBackgroundAppearance::Blurred,
                 window_min_size: Some(size(px(820.), px(520.))),
                 ..Default::default()
             };
@@ -126,7 +150,8 @@ struct MoviesServer {
     log: Log,
     log_seen: usize,
     log_scroll: ScrollHandle,
-    show_log: bool,
+    /// The Settings page is showing instead of the library.
+    show_settings: bool,
     movies: Vec<Movie>,
     loaded: bool,
     fetching: bool,
@@ -207,7 +232,7 @@ impl MoviesServer {
             log,
             log_seen: 0,
             log_scroll: ScrollHandle::new(),
-            show_log: false,
+            show_settings: false,
             movies: vec![],
             loaded: false,
             fetching: false,
@@ -722,100 +747,273 @@ impl MoviesServer {
 
     // MARK: Views
 
-    fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The row above the library: search (when there are movies), an update that's ready,
+    /// and Settings.
+    fn top_row(&self, with_search: bool, cx: &mut Context<Self>) -> Div {
+        title_bar()
+            .when(with_search, |row| {
+                row.child(
+                    h_flex()
+                        .w(px(280.))
+                        .h(px(34.))
+                        .px_2()
+                        .rounded_full()
+                        .border_1()
+                        .border_color(white().opacity(0.16))
+                        .bg(white().opacity(0.08))
+                        .child(Input::new(&self.search).appearance(false)),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(match self.movies.len() {
+                            1 => "1 movie".to_string(),
+                            n => format!("{n} movies"),
+                        }),
+                )
+            })
+            .child(drag_area())
+            .when_some(
+                match &self.update {
+                    UpdateState::Ready { version, .. } => Some(version.clone()),
+                    _ => None,
+                },
+                |row, version| {
+                    row.child(
+                        glass_button(
+                            "restart-update",
+                            format!("Restart to Update to {version}"),
+                            Glass::Go,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.restart_to_update(cx))),
+                    )
+                },
+            )
+            .when(!self.running() && self.busy.is_none(), |row| {
+                row.child(
+                    div()
+                        .text_sm()
+                        .text_color(cx.theme().warning)
+                        .child("Not sharing"),
+                )
+            })
+            .child(
+                glass_button("settings", "Settings", Glass::Plain).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.show_settings = true;
+                        this.log_scroll.scroll_to_bottom();
+                        cx.notify();
+                    },
+                )),
+            )
+    }
+
+    fn render_settings(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
+        let muted = theme.muted_foreground;
+        let card = |title: &str| {
+            glass_panel()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .p_5()
+                .child(div().text_lg().font_semibold().child(title.to_string()))
+        };
+        let note = |text: String| div().text_sm().text_color(muted).child(text);
+
         let (dot, status) = match (self.busy, self.running()) {
             (Some(text), _) => (theme.warning, text.to_string()),
             (None, true) => (
                 theme.success,
                 match server::lan_url(self.settings.port) {
                     Some(url) => format!("Sharing at {url}"),
-                    None => format!("Running on port {}", self.settings.port),
+                    None => format!("Sharing on port {}", self.settings.port),
                 },
             ),
-            (None, false) => (theme.muted_foreground, "Not sharing".to_string()),
+            (None, false) => (muted, "Not sharing".to_string()),
         };
-        let folder = self
-            .settings
-            .folder
-            .as_ref()
-            .map(|f| display_path(f))
-            .unwrap_or_else(|| "No folder chosen".into());
         let can_start = self.binary.is_some() && self.settings.folder.is_some();
-
-        h_flex()
-            .px_4()
-            .py_3()
-            .gap_3()
-            .border_b_1()
-            .border_color(theme.border)
+        let sharing = card("Sharing")
             .child(
                 h_flex()
                     .gap_2()
-                    .min_w_0()
-                    .flex_1()
                     .child(div().size_2p5().rounded_full().bg(dot))
-                    .child(div().font_semibold().child(status))
-                    .child(div().text_color(theme.muted_foreground).child("·"))
+                    .child(div().font_medium().child(status)),
+            )
+            .child(note(
+                "Apple TVs on your network find it by themselves. Phones and laptops can \
+                 open the address in a browser."
+                    .into(),
+            ))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(if self.running() {
+                        let idle = self.busy.is_none();
+                        glass_button("toggle", "Stop Sharing", Glass::Destructive)
+                            .when(!idle, |b| b.opacity(0.4))
+                            .when(idle, |b| {
+                                b.on_click(cx.listener(|this, _, _, cx| this.stop_server(cx)))
+                            })
+                    } else {
+                        let ok = can_start && self.busy.is_none();
+                        glass_button("toggle", "Start Sharing", Glass::Prominent)
+                            .when(!ok, |b| b.opacity(0.4))
+                            .when(ok, |b| {
+                                b.on_click(cx.listener(|this, _, _, cx| this.start_server(cx)))
+                            })
+                    })
+                    .when(self.running(), |row| {
+                        let url = format!("http://localhost:{}", self.settings.port);
+                        row.child(
+                            glass_button("browser", "Open in Browser", Glass::Plain)
+                                .on_click(move |_, _, cx| cx.open_url(&url)),
+                        )
+                    }),
+            );
+
+        let folder = card("Movies Folder")
+            .child(
+                div().font_medium().child(
+                    self.settings
+                        .folder
+                        .as_ref()
+                        .map(|f| display_path(f))
+                        .unwrap_or_else(|| "No folder chosen".into()),
+                ),
+            )
+            .child(note(
+                "Movies in this folder and the folders inside it are shared. The files are \
+                 never changed: copies Apple TV can play are kept separately."
+                    .into(),
+            ))
+            .child(
+                h_flex().gap_2().child(
+                    glass_button("folder", "Choose Folder…", Glass::Plain)
+                        .on_click(cx.listener(|this, _, _, cx| this.choose_folder(cx))),
+                ),
+            );
+
+        let update_text = match &self.update {
+            UpdateState::Disabled(why) => {
+                let mut chars = why.chars();
+                chars
+                    .next()
+                    .map(|c| c.to_uppercase().chain(chars).collect())
+                    .unwrap_or_default()
+            }
+            UpdateState::Idle => String::new(),
+            UpdateState::Checking => "Checking…".into(),
+            UpdateState::UpToDate => "This is the latest version.".into(),
+            UpdateState::Downloading { version } => format!(
+                "Downloading {version}… {}%",
+                self.update_percent.load(Ordering::Relaxed)
+            ),
+            UpdateState::Ready { version, .. } => {
+                format!("{version} is ready. It's installed when you quit or restart.")
+            }
+            UpdateState::Failed(why) => format!("Couldn't update: {why}"),
+        };
+        let can_update = self.installed.is_some();
+        let updates = card("Updates")
+            .child(
+                div()
+                    .font_medium()
+                    .child(format!("MovieStream {}", updates::CURRENT)),
+            )
+            .when(!update_text.is_empty(), |c| c.child(note(update_text)))
+            .child(
+                h_flex()
+                    .gap_4()
+                    .child(match &self.update {
+                        UpdateState::Ready { version, .. } => glass_button(
+                            "update",
+                            format!("Restart to Update to {version}"),
+                            Glass::Go,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.restart_to_update(cx))),
+                        _ => {
+                            let ok = can_update && self.update.can_check();
+                            glass_button("update", "Check for Updates", Glass::Plain)
+                                .when(!ok, |b| b.opacity(0.4))
+                                .when(ok, |b| {
+                                    b.on_click(cx.listener(|this, _, _, cx| {
+                                        this.check_for_updates(true, cx)
+                                    }))
+                                })
+                        }
+                    })
                     .child(
-                        div()
-                            .text_color(theme.muted_foreground)
-                            .truncate()
-                            .child(folder),
+                        Switch::new("auto-update")
+                            .checked(self.settings.auto_update)
+                            .disabled(!can_update)
+                            .label("Check automatically")
+                            .on_click(
+                                cx.listener(|this, _: &bool, _, cx| this.toggle_auto_update(cx)),
+                            ),
+                    ),
+            );
+
+        let log = card("Server Log").child(
+            div()
+                .id("log")
+                .h(px(260.))
+                .overflow_y_scroll()
+                .track_scroll(&self.log_scroll)
+                .p_3()
+                .rounded_xl()
+                .bg(black().opacity(0.3))
+                .border_1()
+                .border_color(white().opacity(0.06))
+                .font_family("Menlo")
+                .text_xs()
+                .text_color(muted)
+                .children(self.log.lines().into_iter().map(|line| div().child(line))),
+        );
+
+        v_flex()
+            .flex_1()
+            .min_h_0()
+            .child(
+                title_bar()
+                    .child(glass_button("back", "‹ All Movies", Glass::Plain).on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.show_settings = false;
+                            cx.notify();
+                        }),
+                    ))
+                    .child(div().text_xl().font_bold().child("Settings"))
+                    .child(drag_area()),
+            )
+            .child(
+                v_flex()
+                    .id("settings")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .px_8()
+                    .pt_3()
+                    .pb_8()
+                    .child(
+                        v_flex()
+                            .max_w(px(760.))
+                            .gap_5()
+                            .child(sharing)
+                            .child(folder)
+                            .child(updates)
+                            .child(log),
                     ),
             )
-            .map(|row| match &self.update {
-                UpdateState::Downloading { version } => row.child(
-                    div()
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
-                        .child(format!(
-                            "Downloading {version}… {}%",
-                            self.update_percent.load(Ordering::Relaxed)
-                        )),
-                ),
-                UpdateState::Ready { version, .. } => row.child(
-                    Button::new("restart-update")
-                        .small()
-                        .success()
-                        .label(format!("Restart to Update to {version}"))
-                        .on_click(cx.listener(|this, _, _, cx| this.restart_to_update(cx))),
-                ),
-                _ => row,
-            })
-            .child(
-                Button::new("folder")
-                    .small()
-                    .label("Choose Folder…")
-                    .on_click(cx.listener(|this, _, _, cx| this.choose_folder(cx))),
-            )
-            .when(self.running(), |row| {
-                let url = format!("http://localhost:{}", self.settings.port);
-                row.child(
-                    Button::new("browser")
-                        .small()
-                        .label("Open in Browser")
-                        .on_click(move |_, _, cx| cx.open_url(&url)),
-                )
-            })
-            .child(if self.running() {
-                Button::new("toggle")
-                    .small()
-                    .danger()
-                    .label("Stop Sharing")
-                    .disabled(self.busy.is_some())
-                    .on_click(cx.listener(|this, _, _, cx| this.stop_server(cx)))
-            } else {
-                Button::new("toggle")
-                    .small()
-                    .primary()
-                    .label("Start Sharing")
-                    .disabled(!can_start || self.busy.is_some())
-                    .on_click(cx.listener(|this, _, _, cx| this.start_server(cx)))
-            })
     }
 
-    fn render_empty(&self, title: &str, detail: &str, button: Option<Button>, cx: &App) -> Div {
+    fn render_empty(
+        &self,
+        title: &str,
+        detail: &str,
+        button: Option<Stateful<Div>>,
+        cx: &App,
+    ) -> Div {
         v_flex()
             .flex_1()
             .items_center()
@@ -835,22 +1033,24 @@ impl MoviesServer {
 
     fn render_library(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         if self.settings.folder.is_none() {
-            return self
-                .render_empty(
-                    "Choose your movies folder",
-                    "Pick the folder that holds your movies. Apple TVs on your network can then play them.",
-                    Some(
-                        Button::new("choose")
-                            .primary()
-                            .label("Choose Folder…")
-                            .on_click(cx.listener(|this, _, _, cx| this.choose_folder(cx))),
-                    ),
-                    cx,
-                )
+            let empty = self.render_empty(
+                "Choose your movies folder",
+                "Pick the folder that holds your movies. Apple TVs on your network can then play them.",
+                Some(
+                    glass_button("choose", "Choose Folder…", Glass::Prominent)
+                        .on_click(cx.listener(|this, _, _, cx| this.choose_folder(cx))),
+                ),
+                cx,
+            );
+            return v_flex()
+                .flex_1()
+                .child(self.top_row(false, cx))
+                .child(empty)
                 .into_any_element();
         }
         if !self.running() || !self.loaded {
-            let (title, detail) = if self.busy.is_some() || self.running() {
+            let starting = self.busy.is_some() || self.running();
+            let (title, detail) = if starting {
                 ("Starting…", "Reading your movies folder.")
             } else {
                 (
@@ -858,18 +1058,28 @@ impl MoviesServer {
                     "Start sharing to make your movies available on your network and manage them here.",
                 )
             };
-            return self
-                .render_empty(title, detail, None, cx)
+            let start = (!starting && self.binary.is_some()).then(|| {
+                glass_button("start", "Start Sharing", Glass::Prominent)
+                    .on_click(cx.listener(|this, _, _, cx| this.start_server(cx)))
+            });
+            let empty = self.render_empty(title, detail, start, cx);
+            return v_flex()
+                .flex_1()
+                .child(self.top_row(false, cx))
+                .child(empty)
                 .into_any_element();
         }
         if self.movies.is_empty() {
-            return self
-                .render_empty(
-                    "No movies yet",
-                    "Copy movie files into the folder; they show up here within half a minute.",
-                    None,
-                    cx,
-                )
+            let empty = self.render_empty(
+                "No movies yet",
+                "Copy movie files into the folder; they show up here within half a minute.",
+                None,
+                cx,
+            );
+            return v_flex()
+                .flex_1()
+                .child(self.top_row(false, cx))
+                .child(empty)
                 .into_any_element();
         }
         if let Some(movie) = self
@@ -887,22 +1097,9 @@ impl MoviesServer {
             .min_h_0()
             .overflow_y_scroll()
             .px_8()
-            .py_6()
-            .gap_8()
-            .child(
-                h_flex()
-                    .gap_3()
-                    .child(div().w(px(280.)).child(Input::new(&self.search)))
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(match self.movies.len() {
-                                1 => "1 movie".to_string(),
-                                n => format!("{n} movies"),
-                            }),
-                    ),
-            );
+            .pt_4()
+            .pb_6()
+            .gap_8();
 
         if !query.is_empty() {
             let found: Vec<&Movie> = self
@@ -920,7 +1117,12 @@ impl MoviesServer {
                 self.section("Results", self.grid(found, cx).into_any_element())
                     .into_any_element()
             });
-            return page.into_any_element();
+            return v_flex()
+                .flex_1()
+                .min_h_0()
+                .child(self.top_row(true, cx))
+                .child(page)
+                .into_any_element();
         }
 
         let mut continuing: Vec<&Movie> = self
@@ -953,7 +1155,11 @@ impl MoviesServer {
             page = page.child(self.section("Recently Added", row.into_any_element()));
         }
         let all = self.grid(self.movies.iter().collect(), cx);
-        page.child(self.section("All Movies", all.into_any_element()))
+        v_flex()
+            .flex_1()
+            .min_h_0()
+            .child(self.top_row(true, cx))
+            .child(page.child(self.section("All Movies", all.into_any_element())))
             .into_any_element()
     }
 
@@ -1107,6 +1313,7 @@ impl MoviesServer {
                     .rounded_xl()
                     .border_2()
                     .border_color(transparent_black())
+                    .shadow_lg()
                     .hover(|d| d.border_color(white().opacity(0.9)))
                     .child(self.artwork(movie, movie.poster(), POSTER_W - 4., POSTER_H)),
             )
@@ -1138,6 +1345,7 @@ impl MoviesServer {
                     .rounded_xl()
                     .border_2()
                     .border_color(transparent_black())
+                    .shadow_lg()
                     .hover(|d| d.border_color(white().opacity(0.9)))
                     .child(self.artwork(movie, movie.backdrop(), WIDE_W - 4., WIDE_H)),
             )
@@ -1197,7 +1405,6 @@ impl MoviesServer {
             .flex_1()
             .min_h_0()
             .overflow_hidden()
-            .bg(background)
             .when_some(self.image(movie.backdrop()), |d, image| {
                 d.child(img(image).absolute().size_full().object_fit(ObjectFit::Cover))
             })
@@ -1213,14 +1420,18 @@ impl MoviesServer {
                 linear_color_stop(transparent_black(), 0.65),
             )))
             .child(
-                div().absolute().top_4().left_6().child(
-                    Button::new("back")
-                        .label("‹ All Movies")
-                        .on_click(cx.listener(|this, _, _, cx| {
+                title_bar()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .child(glass_button("back", "‹ All Movies", Glass::Plain).on_click(
+                        cx.listener(|this, _, _, cx| {
                             this.selected = None;
                             cx.notify();
-                        })),
-                ),
+                        }),
+                    ))
+                    .child(drag_area()),
             )
             .child(
                 v_flex()
@@ -1266,31 +1477,33 @@ impl MoviesServer {
                             .gap_2()
                             .child({
                                 let id = movie.id.clone();
-                                Button::new("watched")
-                                    .primary()
-                                    .label(if watched {
+                                glass_button(
+                                    "watched",
+                                    if watched {
                                         "Mark as Unwatched"
                                     } else {
                                         "Mark as Watched"
-                                    })
-                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                    },
+                                    Glass::Prominent,
+                                )
+                                .on_click(cx.listener(move |this, _, _, cx| {
                                         this.set_watched(id.clone(), !watched, cx)
                                     }))
                             })
-                            .child(Button::new("rename").label("Rename…").on_click({
+                            .child(glass_button("rename", "Rename…", Glass::Plain).on_click({
                                 let movie = movie.clone();
                                 cx.listener(move |this, _, window, cx| {
                                     this.open_rename(&movie, window, cx)
                                 })
                             }))
-                            .child(Button::new("reveal").label("Show in Finder").on_click(
+                            .child(glass_button("reveal", "Show in Finder", Glass::Plain).on_click(
                                 move |_, _, cx| {
                                     if let Some(path) = &path {
                                         cx.reveal_path(path);
                                     }
                                 },
                             ))
-                            .child(Button::new("trash").danger().label("Move to Trash…").on_click({
+                            .child(glass_button("trash", "Move to Trash…", Glass::Destructive).on_click({
                                 let movie = movie.clone();
                                 cx.listener(move |this, _, window, cx| {
                                     this.confirm_trash(&movie, window, cx)
@@ -1304,64 +1517,137 @@ impl MoviesServer {
                     }),
             )
     }
-
-    fn render_log(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        v_flex()
-            .border_t_1()
-            .border_color(theme.border)
-            .child(
-                h_flex()
-                    .px_4()
-                    .py_1()
-                    .justify_between()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_semibold()
-                            .text_color(theme.muted_foreground)
-                            .child("SERVER LOG"),
-                    )
-                    .child(
-                        Button::new("log-toggle")
-                            .ghost()
-                            .xsmall()
-                            .label(if self.show_log { "Hide" } else { "Show" })
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.show_log = !this.show_log;
-                                this.log_scroll.scroll_to_bottom();
-                                cx.notify();
-                            })),
-                    ),
-            )
-            .when(self.show_log, |col| {
-                col.child(
-                    div()
-                        .id("log")
-                        .h(px(150.))
-                        .overflow_y_scroll()
-                        .track_scroll(&self.log_scroll)
-                        .px_4()
-                        .pb_2()
-                        .font_family("Menlo")
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .children(self.log.lines().into_iter().map(|line| div().child(line))),
-                )
-            })
-    }
 }
 
 impl Render for MoviesServer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         v_flex()
             .size_full()
-            .bg(cx.theme().background)
+            .bg(TINT)
             .text_color(cx.theme().foreground)
-            .child(self.render_toolbar(cx))
-            .child(self.render_library(window, cx))
-            .child(self.render_log(cx))
+            .child(if self.show_settings {
+                self.render_settings(cx).into_any_element()
+            } else {
+                self.render_library(window, cx)
+            })
     }
+}
+
+/// The dark wash over the blurred desktop, so text stays readable on any wallpaper.
+const TINT: Hsla = Hsla {
+    h: 0.62,
+    s: 0.18,
+    l: 0.07,
+    a: 0.72,
+};
+
+#[derive(Clone, Copy, PartialEq)]
+enum Glass {
+    /// Clear glass, for most buttons.
+    Plain,
+    /// The main thing to do: bright and solid.
+    Prominent,
+    /// Clear glass with red text.
+    Destructive,
+    /// Green, for a ready update.
+    Go,
+}
+
+/// A capsule button in the Liquid Glass style: a light sheen from the top and a thin bright
+/// edge.
+fn glass_button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    kind: Glass,
+) -> Stateful<Div> {
+    let sheen = |top: f32, bottom: f32| {
+        linear_gradient(
+            180.,
+            linear_color_stop(white().opacity(top), 0.),
+            linear_color_stop(white().opacity(bottom), 1.),
+        )
+    };
+    let button = div()
+        .id(id.into())
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .h(px(34.))
+        .px_4()
+        .rounded_full()
+        .border_1()
+        .text_sm()
+        .font_medium()
+        .cursor_pointer()
+        .shadow_sm()
+        .child(label.into());
+    match kind {
+        Glass::Plain | Glass::Destructive => button
+            .bg(sheen(0.17, 0.07))
+            .border_color(white().opacity(0.22))
+            .text_color(if kind == Glass::Destructive {
+                hsla(0.0, 0.9, 0.72, 1.)
+            } else {
+                white()
+            })
+            .hover(move |s| s.bg(sheen(0.26, 0.12)))
+            .active(move |s| s.bg(sheen(0.32, 0.16))),
+        Glass::Prominent => button
+            .bg(white().opacity(0.92))
+            .border_color(white())
+            .text_color(hsla(0., 0., 0.08, 1.))
+            .hover(|s| s.bg(white()))
+            .active(|s| s.bg(white().opacity(0.8))),
+        Glass::Go => button
+            .bg(linear_gradient(
+                180.,
+                linear_color_stop(hsla(0.38, 0.62, 0.5, 0.95), 0.),
+                linear_color_stop(hsla(0.38, 0.62, 0.4, 0.95), 1.),
+            ))
+            .border_color(hsla(0.38, 0.6, 0.7, 0.6))
+            .text_color(white()),
+    }
+}
+
+/// A rounded pane of frosted glass.
+fn glass_panel() -> Div {
+    div()
+        .rounded(px(22.))
+        .border_1()
+        .border_color(white().opacity(0.13))
+        .bg(linear_gradient(
+            160.,
+            linear_color_stop(white().opacity(0.1), 0.),
+            linear_color_stop(white().opacity(0.035), 1.),
+        ))
+        .shadow_lg()
+}
+
+/// The strip at the top of each page, beside the window buttons: the window has no title bar
+/// of its own, so the content runs to the top like other Liquid Glass apps.
+fn title_bar() -> Div {
+    h_flex()
+        .h(px(58.))
+        .flex_none()
+        .pl(px(92.))
+        .pr_6()
+        .gap_3()
+        .items_center()
+}
+
+/// Empty space in a title bar: drags the window, and double-clicking zooms it.
+fn drag_area() -> Div {
+    div()
+        .flex_1()
+        .h_full()
+        .on_mouse_down(MouseButton::Left, |event, window, _| {
+            if event.click_count == 2 {
+                window.zoom_window();
+            } else {
+                window.start_window_move();
+            }
+        })
 }
 
 const POSTER_W: f32 = 164.;

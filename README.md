@@ -56,15 +56,19 @@ The first time it runs, macOS asks whether `moviestream` may accept incoming con
 
 Instead of running the server in a terminal, you can use **MovieStream**, a Mac app with the server built in.
 
-- **Sharing:** pick your movies folder once, and it starts sharing whenever the app is open. The toolbar shows the address other devices can use. "Stop Sharing" takes the library off the network.
+- **Sharing:** pick your movies folder once, and it starts sharing whenever the app is open.
 - **Library:** looks like the Apple TV app: Continue Watching with how much is left, Recently Added, and every movie as a poster, with a progress bar or a checkmark once it's watched. Search finds movies by title or file name. Converting happens by itself in the background, so the app doesn't show it.
 - **Per movie:** click a poster for its backdrop, details and description, as on the TV, and:
   - **Mark as Watched / Unwatched,** for every Apple TV at once.
   - **Rename:** renames the file along with its subtitle and poster files.
   - **Show in Finder.**
   - **Move to Trash:** takes its subtitle and poster files too, so nothing is left behind, and you can put them back.
-- **Server log:** "Show" at the bottom of the window.
-- **Updates:** the app checks [Releases](https://github.com/darasus/moviestream/releases) when it starts and every six hours, downloads a new version in the background, and installs it when you quit, or right away with the **Restart to Update** button that appears in the toolbar. Turn the scheduled checks off with MovieStream → Check for Updates Automatically; Check for Updates… always works.
+- **Settings** (the button at the top right, or ⌘,):
+  - **Sharing:** the address other devices can use, Open in Browser, and Stop Sharing to take the library off the network.
+  - **Movies Folder:** Choose Folder… to share another one.
+  - **Updates:** the version you have, Check for Updates, and whether to check automatically.
+  - **Server Log.**
+- **Updates:** the app checks [Releases](https://github.com/darasus/moviestream/releases) when it starts and every six hours, downloads a new version in the background, and installs it when you quit, or right away with the **Restart to Update** button that appears at the top. Turn the scheduled checks off in Settings or with MovieStream → Check for Updates Automatically; Check for Updates… always works.
 
 Quitting the app stops the server. So does the app crashing or being force-quit: the server watches for that and shuts down too.
 
