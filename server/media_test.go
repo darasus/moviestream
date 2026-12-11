@@ -2,7 +2,9 @@ package main
 
 import (
 	"slices"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestParseTitle(t *testing.T) {
@@ -123,5 +125,24 @@ func TestFormatSummary(t *testing.T) {
 	}
 	if got, want := formatSummary(m), "MKV · HEVC · DTS 5.1, AC-3 · 1 subtitle"; got != want {
 		t.Errorf("formatSummary = %q, want %q", got, want)
+	}
+}
+
+func TestQueueSettledWaitsForFilesToStopChanging(t *testing.T) {
+	l := NewLibrary(t.TempDir(), t.TempDir(), true)
+	old := time.Now().Add(-2 * settleTime)
+	l.movies = map[string]*Movie{
+		"b":    {ID: "b", RelPath: "b.mkv", Status: StatusNeedsPrep, Found: old},
+		"a":    {ID: "a", RelPath: "a.mkv", Status: StatusNeedsPrep, Found: old},
+		"new":  {ID: "new", RelPath: "new.mkv", Status: StatusNeedsPrep, Found: time.Now()},
+		"done": {ID: "done", RelPath: "done.mkv", Status: StatusReady, Found: old},
+		"bad":  {ID: "bad", RelPath: "bad.mkv", Status: StatusFailed, Found: old},
+	}
+	l.queueSettled()
+	if got := strings.Join(l.queue, ","); got != "a,b" {
+		t.Fatalf("queued %q, want a,b (settled files that need converting, in folder order)", got)
+	}
+	if l.movies["new"].Status != StatusNeedsPrep {
+		t.Fatalf("a file that just appeared was queued before it settled")
 	}
 }

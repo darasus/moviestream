@@ -19,7 +19,8 @@ use std::{
 use api::{Movie, Status};
 use gpui_kit::{
     component::{
-        ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, Theme, WindowExt as _,
+        ActiveTheme as _, ColorName, Disableable as _, Sizable as _, StyledExt as _, Theme,
+        WindowExt as _,
         button::{Button, ButtonVariants as _},
         h_flex,
         input::{Input, InputEvent, InputState},
@@ -1053,7 +1054,7 @@ impl MoviesServer {
             Status::Ready => "Converted. Plays on Apple TV right away.".into(),
             Status::NeedsPrep => format!(
                 "Needs converting before Apple TV can play it ({}). \
-                 It starts by itself when someone opens it, or convert it now.",
+                 It starts by itself once the file has stopped changing for a minute.",
                 movie.plan.clone().unwrap_or_default()
             ),
             Status::Queued => "Waiting for another conversion to finish.".into(),
@@ -1238,16 +1239,17 @@ impl Render for MoviesServer {
     }
 }
 
+/// A tinted label with bright text: the theme's solid status colors put pale text on a
+/// bright fill, which is hard to read.
 fn status_tag(movie: &Movie) -> Tag {
     match movie.status {
-        Status::Ready if movie.plays_as_is() => Tag::success().child("Plays as is"),
-        Status::Ready => Tag::success().child("Converted"),
-        Status::NeedsPrep => Tag::warning().child("Needs converting"),
-        Status::Queued => Tag::secondary().child("Waiting"),
-        Status::Preparing => {
-            Tag::info().child(format!("Converting {}%", (movie.progress * 100.0) as u32))
-        }
-        Status::Failed => Tag::danger().child("Failed"),
+        Status::Ready if movie.plays_as_is() => Tag::color(ColorName::Green).child("Plays as is"),
+        Status::Ready => Tag::color(ColorName::Green).child("Converted"),
+        Status::NeedsPrep => Tag::color(ColorName::Amber).child("Needs converting"),
+        Status::Queued => Tag::color(ColorName::Gray).child("Waiting"),
+        Status::Preparing => Tag::color(ColorName::Sky)
+            .child(format!("Converting {}%", (movie.progress * 100.0) as u32)),
+        Status::Failed => Tag::color(ColorName::Red).child("Failed"),
     }
 }
 

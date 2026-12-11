@@ -21,7 +21,7 @@ type Status string
 
 const (
 	StatusReady     Status = "ready"      // plays now
-	StatusNeedsPrep Status = "needs_prep" // has to be repackaged first; starts when someone opens it
+	StatusNeedsPrep Status = "needs_prep" // has to be repackaged first (soon by itself, or when someone opens it)
 	StatusQueued    Status = "queued"     // waiting for another movie to finish preparing
 	StatusPreparing Status = "preparing"  // ffmpeg is working on it
 	StatusFailed    Status = "failed"
@@ -48,6 +48,7 @@ type Movie struct {
 	Probe    *Probe
 	Sidecars []Sidecar
 	Poster   string
+	Found    time.Time // when this version of the file was first seen
 
 	// Guarded by Library.mu once the movie is in the library.
 	Status   Status
@@ -113,6 +114,10 @@ func NewLibrary(root, cache string, prepareAll bool) *Library {
 		thumbSlots: make(chan struct{}, 2),
 	}
 }
+
+// A new or changed file waits this long without changing before it's converted by itself,
+// so a movie still being copied or downloaded isn't converted half-finished.
+const settleTime = time.Minute
 
 var videoExts = map[string]bool{
 	".mp4": true, ".m4v": true, ".mov": true, ".mkv": true, ".avi": true, ".webm": true,
@@ -195,7 +200,7 @@ func (l *Library) Scan() {
 		m := &Movie{
 			ID: id, RelPath: f.rel, AbsPath: f.abs, Title: title, Year: year,
 			Size: f.info.Size(), ModTime: f.info.ModTime(), Stamp: stamp,
-			Sidecars: f.sidecars, Poster: f.poster,
+			Sidecars: f.sidecars, Poster: f.poster, Found: time.Now(),
 		}
 		next[id] = m
 		fresh = append(fresh, m)
@@ -220,16 +225,20 @@ func (l *Library) Scan() {
 		next[id].Poster = p
 	}
 	removed := 0
-	for id := range old {
-		if _, ok := next[id]; !ok {
+	for id, was := range old {
+		now, ok := next[id]
+		if !ok {
 			removed++
+		}
+		// A file that changed or went away while it was being converted: stop, the copy is
+		// out of date. (The worker sees the movie was replaced and throws the copy away.)
+		if now != was && was.Status == StatusPreparing && l.current != nil {
+			_ = l.current.Process.Kill()
 		}
 	}
 	l.movies = next
-	for _, m := range fresh {
-		if m.Status == StatusQueued {
-			l.queue = append(l.queue, m.ID)
-		}
+	if l.prepareAll {
+		l.queueSettled()
 	}
 	l.mu.Unlock()
 	l.signal()
@@ -262,10 +271,24 @@ func (l *Library) setup(m *Movie) {
 		m.Status, m.Progress = StatusReady, 1
 	case p.video() == nil:
 		m.Status, m.Err = StatusFailed, "this file has no video"
-	case l.prepareAll:
-		m.Status = StatusQueued
 	default:
 		m.Status = StatusNeedsPrep
+	}
+}
+
+// queueSettled queues every movie that needs converting and hasn't changed for settleTime,
+// in folder order. Call it with l.mu held.
+func (l *Library) queueSettled() {
+	var ready []*Movie
+	for _, m := range l.movies {
+		if m.Status == StatusNeedsPrep && time.Since(m.Found) >= settleTime {
+			ready = append(ready, m)
+		}
+	}
+	sort.Slice(ready, func(i, j int) bool { return ready[i].RelPath < ready[j].RelPath })
+	for _, m := range ready {
+		m.Status, m.Progress = StatusQueued, 0
+		l.queue = append(l.queue, m.ID)
 	}
 }
 

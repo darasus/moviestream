@@ -18,7 +18,8 @@ Three parts:
 - **Discovery:** the server announces itself over Bonjour, so the TV app finds it without you typing an address.
 - **Streaming:** files are sent over plain HTTP with byte-range support, so you can skip around a movie.
 - **Formats Apple TV can't play** (MKV, AVI, DTS audio, 10-bit H.264, separate `.srt` subtitles):
-  - The first time you open one, the server repackages it into an MP4 with ffmpeg and keeps that copy.
+  - When one appears in the folder, the server repackages it into an MP4 with ffmpeg and keeps that copy. It waits until the file has stopped changing for a minute, so a movie still copying or downloading isn't converted half-done.
+  - The original file stays as it is; the copy goes in the cache folder.
   - Video and audio are copied as is wherever possible, so this takes seconds and loses no quality.
   - Only formats Apple TV can't play are converted:
     - DTS and TrueHD audio become Dolby Digital Plus, keeping surround sound.
@@ -44,7 +45,7 @@ Options:
 
 - `-port 8765`
 - `-name "Living Room Mac"`: the name shown on the TV.
-- `-prepare-all`: repackage every file that needs it in the background now, instead of the first time each one is opened. This uses extra disk space.
+- `-prepare-all=false`: convert a file only the first time it's opened. By default every file the TV can't play as is gets converted in the background, once it has stopped changing for a minute (so a movie still being copied or downloaded waits). The original is never touched: the converted copy goes in the cache folder and takes about as much space again.
 - `-cache <folder>`: where converted copies and thumbnails go. The default is `~/Library/Caches/moviestream`.
 
 The first time it runs, macOS asks whether `moviestream` may accept incoming connections. Click **Allow**. The Mac has to be awake for the TV to stream.
@@ -56,7 +57,7 @@ Instead of running the server in a terminal, you can use **MovieStream**, a Mac 
 - **Sharing:** pick your movies folder once, and it starts sharing whenever the app is open. The toolbar shows the address other devices can use. "Stop Sharing" takes the library off the network.
 - **Library:** every movie with its thumbnail, format, length and size, and whether Apple TV plays it as is, needs converting, or is converting right now (with progress). Search filters the list.
 - **Per movie:**
-  - **Convert Now:** start converting ahead of time, instead of when someone first opens it.
+  - **Convert Now:** convert it right away, without waiting its turn or for the file to settle.
   - **Rename:** renames the file along with its subtitle and poster files.
   - **Show in Finder.**
   - **Move to Trash:** takes its subtitle and poster files too, so nothing is left behind, and you can put them back.

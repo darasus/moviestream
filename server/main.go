@@ -29,8 +29,9 @@ func main() {
 	port := flag.Int("port", 8765, "port to listen on")
 	cache := flag.String("cache", defaultCacheDir(), "folder for converted copies and thumbnails")
 	name := flag.String("name", defaultName(), "server name shown on the TV")
-	prepareAll := flag.Bool("prepare-all", false,
-		"convert every file Apple TV can't play as is, in the background, instead of when it's first opened")
+	prepareAll := flag.Bool("prepare-all", true,
+		"convert every file Apple TV can't play as is, in the background, once it has stopped changing for a minute; "+
+			"with -prepare-all=false, a file is converted the first time it's opened")
 	stopWithStdin := flag.Bool("stop-with-stdin", false,
 		"shut down when standard input closes (used by the desktop app, so the server never outlives it)")
 	flag.Usage = func() {

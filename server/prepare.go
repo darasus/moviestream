@@ -73,9 +73,15 @@ func (l *Library) prepare(m *Movie) {
 	log.Printf("Preparing %q: %s", m.Title, describePlan(m))
 
 	err := l.runFFmpeg(m, prepareArgs(m, partial, false))
-	if err != nil && needsVideoTranscode(m.Probe.video()) {
+	if err != nil && needsVideoTranscode(m.Probe.video()) && !l.replaced(m) {
 		log.Printf("Hardware video encoder failed (%v); trying the software one", err)
 		err = l.runFFmpeg(m, prepareArgs(m, partial, true))
+	}
+	if l.replaced(m) {
+		// The file changed or went away meanwhile; the next scan converts the new version.
+		_ = os.Remove(partial)
+		log.Printf("Stopped preparing %q: the file changed", m.Title)
+		return
 	}
 	if err == nil {
 		err = os.Rename(partial, final)
@@ -95,6 +101,13 @@ func (l *Library) prepare(m *Movie) {
 	} else {
 		log.Printf("Ready: %q (took %s)", m.Title, time.Since(start).Round(time.Second))
 	}
+}
+
+// replaced reports whether the library no longer holds this version of the movie.
+func (l *Library) replaced(m *Movie) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.movies[m.ID] != m
 }
 
 func (l *Library) runFFmpeg(m *Movie, args []string) error {
