@@ -8,10 +8,17 @@ pub struct Settings {
     pub folder: Option<PathBuf>,
     #[serde(default = "default_port")]
     pub port: u16,
+    /// Check GitHub for a new version on launch and every few hours.
+    #[serde(default = "yes")]
+    pub auto_update: bool,
 }
 
 fn default_port() -> u16 {
     8765
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl Default for Settings {
@@ -19,6 +26,7 @@ impl Default for Settings {
         Self {
             folder: None,
             port: default_port(),
+            auto_update: true,
         }
     }
 }

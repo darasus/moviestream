@@ -1,12 +1,17 @@
 #!/bin/sh
 # Builds "Movies Server.app": the desktop app with the moviestream server inside it.
 # Usage: ./bundle.sh [output folder]   (default: dist/)
+#
+# SIGN_IDENTITY picks the signature: unset or "-" signs ad hoc (runs on this Mac, can't
+# update itself); a "Developer ID Application: …" identity from the keychain signs it for
+# distribution, with the hardened runtime and a secure timestamp that notarization needs.
 set -eu
 cd "$(dirname "$0")"
 out="${1:-dist}"
 app="$out/Movies Server.app"
-# The app's version: $VERSION if set (the pipeline sets it from the release tag), else Cargo.toml's.
-version="${VERSION:-$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)}"
+# The app's version is Cargo.toml's; the updater compares it with the release tags.
+version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+identity="${SIGN_IDENTITY:--}"
 
 cargo build --release
 (cd ../server && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "../desktop/target/release/moviestream" .)
@@ -33,6 +38,13 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
-# Ad-hoc signature so macOS runs it on this Mac.
-codesign --force --deep --sign - "$app"
-echo "Built $app"
+# Sign the server inside first, then the app around it.
+if [ "$identity" = "-" ]; then
+  codesign --force --sign - "$app/Contents/MacOS/moviestream"
+  codesign --force --sign - "$app"
+else
+  codesign --force --options runtime --timestamp --sign "$identity" "$app/Contents/MacOS/moviestream"
+  codesign --force --options runtime --timestamp --sign "$identity" "$app"
+fi
+codesign --verify --deep --strict "$app"
+echo "Built $app ($version, signed by: $identity)"

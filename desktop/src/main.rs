@@ -4,12 +4,16 @@ mod api;
 mod files;
 mod server;
 mod settings;
+mod updates;
 
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::Arc,
-    time::Duration,
+    sync::{
+        Arc,
+        atomic::{AtomicU8, Ordering},
+    },
+    time::{Duration, Instant},
 };
 
 use api::{Movie, Status};
@@ -29,8 +33,36 @@ use gpui_kit::{
 };
 use server::{Log, ServerProcess};
 use settings::Settings;
+use updates::{Installed, State as UpdateState};
 
-actions!(movies_server, [Quit]);
+actions!(
+    movies_server,
+    [Quit, CheckForUpdates, ToggleAutoUpdate, RestartToUpdate]
+);
+
+/// The app's one window, so menu commands can reach it.
+struct MainView(WeakEntity<MoviesServer>);
+impl Global for MainView {}
+
+fn with_view(cx: &mut App, f: impl FnOnce(&mut MoviesServer, &mut Context<MoviesServer>)) {
+    if let Some(view) = cx.try_global::<MainView>().and_then(|v| v.0.upgrade()) {
+        view.update(cx, f);
+    }
+}
+
+fn set_menus(auto_update: bool, cx: &mut App) {
+    cx.set_menus(vec![Menu {
+        name: "Movies Server".into(),
+        items: vec![
+            MenuItem::action("Check for Updates…", CheckForUpdates),
+            MenuItem::action("Check for Updates Automatically", ToggleAutoUpdate)
+                .checked(auto_update),
+            MenuItem::separator(),
+            MenuItem::action("Quit Movies Server", Quit),
+        ],
+        disabled: false,
+    }]);
+}
 
 fn main() {
     gpui_kit::application()
@@ -41,11 +73,16 @@ fn main() {
 
             cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
             cx.on_action(|_: &Quit, cx| cx.quit());
-            cx.set_menus(vec![Menu {
-                name: "Movies Server".into(),
-                items: vec![MenuItem::action("Quit Movies Server", Quit)],
-                disabled: false,
-            }]);
+            cx.on_action(|_: &CheckForUpdates, cx| {
+                with_view(cx, |this, cx| this.check_for_updates(true, cx))
+            });
+            cx.on_action(|_: &ToggleAutoUpdate, cx| {
+                with_view(cx, |this, cx| this.toggle_auto_update(cx))
+            });
+            cx.on_action(|_: &RestartToUpdate, cx| {
+                with_view(cx, |this, cx| this.restart_to_update(cx))
+            });
+            set_menus(Settings::load().auto_update, cx);
             // Closing the window quits, which also stops the server.
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
@@ -65,7 +102,9 @@ fn main() {
                 ..Default::default()
             };
             gpui_kit::open_window(options, cx, |window, cx| {
-                cx.new(|cx| MoviesServer::new(window, cx))
+                let view = cx.new(|cx| MoviesServer::new(window, cx));
+                cx.set_global(MainView(view.downgrade()));
+                view
             })
             .detach_and_log_err(cx);
             cx.activate(true);
@@ -95,6 +134,14 @@ struct MoviesServer {
     select_file_after_scan: Option<String>,
     search: Entity<InputState>,
     thumbs: HashMap<String, Thumb>,
+    window: AnyWindowHandle,
+    /// The running app, when it can update itself (a Developer ID-signed bundle).
+    installed: Option<Installed>,
+    update: UpdateState,
+    update_percent: Arc<AtomicU8>,
+    next_update_check: Option<Instant>,
+    /// Restart after installing the update on quit.
+    relaunch: bool,
     _subscriptions: Vec<Subscription>,
     _poll: Task<()>,
 }
@@ -107,6 +154,16 @@ impl MoviesServer {
             cx.on_app_quit(|this, _| {
                 if let Some(server) = this.server.take() {
                     server.stop();
+                }
+                // A downloaded update goes in once the server, which runs from inside the app, is gone.
+                if let (UpdateState::Ready { app, .. }, Some(installed)) =
+                    (&this.update, &this.installed)
+                {
+                    match updates::install(app, &installed.bundle) {
+                        Ok(()) if this.relaunch => updates::relaunch_after_exit(&installed.bundle),
+                        Ok(()) => {}
+                        Err(e) => eprintln!("Couldn't install the update: {e}"),
+                    }
                 }
                 async {}
             }),
@@ -135,6 +192,13 @@ impl MoviesServer {
         if let Some(folder) = std::env::args_os().nth(1) {
             settings.folder = Some(PathBuf::from(folder));
         }
+        log.push(format!("Movies Server {}", updates::CURRENT));
+        let (installed, update) = match updates::installed() {
+            Ok(installed) => (Some(installed), UpdateState::Idle),
+            Err(why) => (None, UpdateState::Disabled(why)),
+        };
+        let next_update_check = (installed.is_some() && settings.auto_update)
+            .then(|| Instant::now() + updates::FIRST_CHECK);
         let mut this = Self {
             settings,
             binary,
@@ -151,6 +215,12 @@ impl MoviesServer {
             select_file_after_scan: None,
             search,
             thumbs: HashMap::new(),
+            window: window.window_handle(),
+            installed,
+            update,
+            update_percent: Arc::new(AtomicU8::new(0)),
+            next_update_check,
+            relaunch: false,
             _subscriptions: subscriptions,
             _poll: poll,
         };
@@ -233,6 +303,13 @@ impl MoviesServer {
         }
         if self.running() {
             self.refresh(false, cx);
+        }
+        if self
+            .next_update_check
+            .is_some_and(|at| Instant::now() >= at)
+        {
+            self.next_update_check = Some(Instant::now() + updates::CHECK_EVERY);
+            self.check_for_updates(false, cx);
         }
         if self.log.len() != self.log_seen || self.log_seen == 500 {
             self.log_seen = self.log.len();
@@ -328,6 +405,141 @@ impl MoviesServer {
             }
         })
         .detach();
+    }
+
+    // MARK: Updates
+
+    fn notify(&self, notification: Notification, cx: &mut App) {
+        let window = self.window;
+        // Deferred: a menu command can arrive while the window is busy.
+        cx.defer(move |cx| {
+            window
+                .update(cx, |_, window, cx| {
+                    window.push_notification(notification, cx)
+                })
+                .ok();
+        });
+    }
+
+    /// Checks GitHub for a newer version and downloads it. `manual` reports the outcome even
+    /// when there's nothing new; scheduled checks stay quiet unless something is downloaded.
+    fn check_for_updates(&mut self, manual: bool, cx: &mut Context<Self>) {
+        let installed = match (&self.update, &self.installed) {
+            (UpdateState::Disabled(why), _) => {
+                if manual {
+                    self.notify(
+                        Notification::info(format!("This copy can't update itself: {why}.")),
+                        cx,
+                    );
+                }
+                return;
+            }
+            (UpdateState::Ready { version, .. }, _) => {
+                if manual {
+                    self.notify(
+                        Notification::info(format!(
+                            "Version {version} is ready. Restart Movies Server to finish updating."
+                        )),
+                        cx,
+                    );
+                }
+                return;
+            }
+            (state, Some(installed)) if state.can_check() => installed.clone(),
+            _ => return, // already checking or downloading
+        };
+        self.update = UpdateState::Checking;
+        cx.notify();
+        let percent = self.update_percent.clone();
+        cx.spawn(async move |this, cx| {
+            let found = cx
+                .background_executor()
+                .spawn(async move { updates::check() })
+                .await;
+            let release = match found {
+                Ok(Some(release)) => release,
+                Ok(None) => {
+                    this.update(cx, |this, cx| {
+                        this.update = UpdateState::UpToDate;
+                        if manual {
+                            this.notify(
+                                Notification::success(format!(
+                                    "Movies Server {} is the latest version.",
+                                    updates::CURRENT
+                                )),
+                                cx,
+                            );
+                        }
+                        cx.notify();
+                    })
+                    .ok();
+                    return;
+                }
+                Err(e) => {
+                    this.update(cx, |this, cx| this.update_failed(e, manual, cx))
+                        .ok();
+                    return;
+                }
+            };
+            let version = release.version.clone();
+            percent.store(0, Ordering::Relaxed);
+            this.update(cx, |this, cx| {
+                this.log
+                    .push(format!("Downloading Movies Server {version}…"));
+                this.update = UpdateState::Downloading {
+                    version: version.clone(),
+                };
+                cx.notify();
+            })
+            .ok();
+            let downloaded = cx
+                .background_executor()
+                .spawn(async move {
+                    updates::download(&release, &installed.team, |p| {
+                        percent.store(p, Ordering::Relaxed)
+                    })
+                })
+                .await;
+            this.update(cx, |this, cx| match downloaded {
+                Ok(app) => {
+                    this.log.push(format!(
+                        "Movies Server {version} is ready. It installs when you quit or restart."
+                    ));
+                    this.update = UpdateState::Ready { version, app };
+                    cx.notify();
+                }
+                Err(e) => this.update_failed(e, manual, cx),
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn update_failed(&mut self, error: String, manual: bool, cx: &mut Context<Self>) {
+        self.log.push(format!("Update check failed: {error}"));
+        if manual {
+            self.notify(Notification::error(format!("Couldn't update: {error}")), cx);
+        }
+        self.update = UpdateState::Failed(error);
+        cx.notify();
+    }
+
+    fn toggle_auto_update(&mut self, cx: &mut Context<Self>) {
+        self.settings.auto_update = !self.settings.auto_update;
+        // Save only this setting: a folder given on the command line isn't remembered.
+        let mut saved = Settings::load();
+        saved.auto_update = self.settings.auto_update;
+        saved.save();
+        set_menus(self.settings.auto_update, cx);
+        self.next_update_check = (self.installed.is_some() && self.settings.auto_update)
+            .then(|| Instant::now() + updates::FIRST_CHECK);
+    }
+
+    fn restart_to_update(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.update, UpdateState::Ready { .. }) {
+            self.relaunch = true;
+            cx.quit();
+        }
     }
 
     // MARK: Actions
@@ -558,6 +770,25 @@ impl MoviesServer {
                             .child(folder),
                     ),
             )
+            .map(|row| match &self.update {
+                UpdateState::Downloading { version } => row.child(
+                    div()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child(format!(
+                            "Downloading {version}… {}%",
+                            self.update_percent.load(Ordering::Relaxed)
+                        )),
+                ),
+                UpdateState::Ready { version, .. } => row.child(
+                    Button::new("restart-update")
+                        .small()
+                        .success()
+                        .label(format!("Restart to Update to {version}"))
+                        .on_click(cx.listener(|this, _, _, cx| this.restart_to_update(cx))),
+                ),
+                _ => row,
+            })
             .child(
                 Button::new("folder")
                     .small()

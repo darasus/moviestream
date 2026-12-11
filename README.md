@@ -56,6 +56,7 @@ Instead of running the server in a terminal, you can use **Movies Server**, a Ma
   - **Show in Finder.**
   - **Move to Trash:** takes its subtitle and poster files too, so nothing is left behind, and you can put them back.
 - **Server log:** at the bottom of the window.
+- **Updates:** the app checks [Releases](https://github.com/darasus/moviestream/releases) when it starts and every six hours, downloads a new version in the background, and installs it when you quit, or right away with the **Restart to Update** button that appears in the toolbar. Turn the scheduled checks off with Movies Server → Check for Updates Automatically; Check for Updates… always works.
 
 Quitting the app stops the server. So does the app crashing or being force-quit: the server watches for that and shuts down too.
 
@@ -69,7 +70,9 @@ cd desktop && ./bundle.sh
 
 That makes `desktop/dist/Movies Server.app`; drag it to Applications. While working on it, `cargo run -- ~/Movies` runs it against a folder without remembering that folder. Each pipeline run also attaches a zipped build of the app.
 
-The app isn't signed with a developer certificate. When you download it or copy it to another Mac, macOS blocks it the first time; allow it under System Settings → Privacy & Security → Open Anyway.
+Releases from 0.2.0 on are signed with a Developer ID and notarized by Apple, so they open like any other app and update themselves. 0.1.0 can't update itself: download the latest version once. Builds you make yourself, and pipeline builds of `master`, are signed ad hoc: macOS blocks them on another Mac until you allow them under System Settings → Privacy & Security → Open Anyway, and they don't update themselves.
+
+An update is installed only if it matches the release's `SHA256SUMS.txt`, says it's the version the release names, and is signed by the same Apple developer team as the app you have.
 
 ## Put the app on your Apple TV
 
@@ -95,13 +98,23 @@ The app icon and Top Shelf images are drawn by `tvos/scripts/make_icons.swift` (
 
 ### Releases
 
-Pushing a tag that starts with `v` runs the same checks and, if they all pass, publishes a [GitHub Release](https://github.com/darasus/moviestream/releases):
+First bump `version` in `desktop/Cargo.toml` and merge that to `master`. The app compares this version with the release tags to find updates, so the pipeline refuses a tag that doesn't match it. Then push the tag:
 
 ```bash
 git tag v0.2.0 && git push origin v0.2.0
 ```
 
-The release has the Mac app (stamped with the tag's version), the server for each platform, a `SHA256SUMS.txt`, and notes listing the changes since the last release. Unlike run artifacts, release downloads don't need a GitHub login and don't expire. The Apple TV app isn't included, because it's installed from Xcode.
+That runs the same checks and, if they all pass, publishes a [GitHub Release](https://github.com/darasus/moviestream/releases) with the Mac app, the server for each platform, a `SHA256SUMS.txt`, and notes listing the changes since the last release. Unlike run artifacts, release downloads don't need a GitHub login and don't expire. The Apple TV app isn't included, because it's installed from Xcode.
+
+To sign and notarize the Mac app, add these repository secrets (Settings → Secrets and variables → Actions). Without them a release is signed ad hoc, and the pipeline warns that it can't update itself.
+
+- `MAC_CSC_LINK`: your "Developer ID Application" certificate and its private key, exported from Keychain Access as a `.p12` file, base64-encoded (`base64 -i cert.p12`).
+- `MAC_CSC_KEY_PASSWORD`: the password you gave the `.p12` file.
+- `APPLE_ID`: the Apple Account email of your developer account.
+- `APPLE_APP_SPECIFIC_PASSWORD`: an [app-specific password](https://account.apple.com) for that account, which `notarytool` uses.
+- `APPLE_TEAM_ID`: your 10-character Team ID.
+
+To sign a local build the same way, pass the identity from your keychain: `SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./bundle.sh`.
 
 ## Limits, on purpose
 
