@@ -108,15 +108,16 @@ pub fn trash(video: &Path) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    /// A new folder holding `files`. Tests run in parallel and the clock can read the same
+    /// for two of them, so a counter keeps the names apart.
     fn folder(files: &[&str]) -> PathBuf {
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let dir = std::env::temp_dir().join(format!(
-            "movies-server-test-{}-{}",
+            "moviestream-test-{}-{}",
             std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
+        let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         for f in files {
             fs::write(dir.join(f), b"x").unwrap();
