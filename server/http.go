@@ -127,6 +127,18 @@ func newHandler(lib *Library, name string) http.Handler {
 		http.ServeFile(w, r, path)
 	})
 
+	// Plays the movie's YouTube trailer. Served from here, not opened from a file, because
+	// YouTube's player only plays on pages that have a web address.
+	mux.HandleFunc("GET /trailer/{id}", func(w http.ResponseWriter, r *http.Request) {
+		m, ok := lib.Get(r.PathValue("id"))
+		if !ok || m.Trailer == "" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_ = trailerPage.Execute(w, m)
+	})
+
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_ = indexPage.Execute(w, map[string]string{"Name": name})
@@ -175,6 +187,26 @@ func (p *playLogger) started(r *http.Request, m MovieView) {
 	p.seen[key] = time.Now()
 }
 
+var trailerPage = template.Must(template.New("trailer").Parse(`<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>{{.Title}} – Trailer</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  iframe { border: 0; width: 100%; height: 100%; display: block; }
+</style>
+</head>
+<body>
+<iframe src="https://www.youtube-nocookie.com/embed/{{.Trailer}}?autoplay=1&rel=0&playsinline=1&modestbranding=1"
+  title="{{.Title}} trailer" allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+  referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+</body>
+</html>
+`))
+
 // A small page for watching in a browser (phones, laptops). The TV app uses the API.
 var indexPage = template.Must(template.New("index").Parse(`<!DOCTYPE html>
 <html lang="en">
@@ -196,6 +228,7 @@ var indexPage = template.Must(template.New("index").Parse(`<!DOCTYPE html>
   .credit { color: #777; font-size: 11px; margin-top: 32px; }
   .title { margin-top: 8px; font-size: 14px; }
   .sub { color: #999; font-size: 12px; margin-top: 2px; }
+  .trailer { display: inline-block; color: #ccc; font-size: 12px; margin-top: 4px; text-decoration: none; }
   #player { position: fixed; inset: 0; background: #000; display: none; flex-direction: column; }
   #player video { flex: 1; width: 100%; min-height: 0; }
   #player button { position: absolute; top: 16px; right: 16px; z-index: 1; font-size: 16px; padding: 8px 14px; border-radius: 8px; border: 0; }
@@ -233,6 +266,12 @@ async function load() {
     }
     el.querySelector('.title').textContent = m.title + (m.year ? ' (' + m.year + ')' : '');
     el.querySelector('.sub').textContent = label(m);
+    if (m.trailerURL) {
+      const a = document.createElement('a');
+      a.href = m.trailerURL; a.target = '_blank'; a.className = 'trailer'; a.textContent = '▶ Trailer';
+      a.onclick = e => e.stopPropagation();
+      el.appendChild(a);
+    }
     el.onclick = () => open(m);
     grid.appendChild(el);
   }

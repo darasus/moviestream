@@ -26,18 +26,21 @@ import (
 
 // Meta is what TMDB knows about a movie.
 type Meta struct {
-	TMDBID   int       `json:"tmdbID,omitempty"`
-	Title    string    `json:"title,omitempty"`
-	Year     int       `json:"year,omitempty"`
-	Overview string    `json:"overview,omitempty"`
-	Tagline  string    `json:"tagline,omitempty"`
-	Genres   []string  `json:"genres,omitempty"`
-	Runtime  int       `json:"runtime,omitempty"` // minutes
-	Rating   float64   `json:"rating,omitempty"`  // out of 10
-	Poster   string    `json:"poster,omitempty"`  // file in the TMDB cache folder
-	Backdrop string    `json:"backdrop,omitempty"`
-	NotFound bool      `json:"notFound,omitempty"` // TMDB had no match; try again after a while
-	Fetched  time.Time `json:"fetched"`
+	TMDBID   int      `json:"tmdbID,omitempty"`
+	Title    string   `json:"title,omitempty"`
+	Year     int      `json:"year,omitempty"`
+	Overview string   `json:"overview,omitempty"`
+	Tagline  string   `json:"tagline,omitempty"`
+	Genres   []string `json:"genres,omitempty"`
+	Runtime  int      `json:"runtime,omitempty"` // minutes
+	Rating   float64  `json:"rating,omitempty"`  // out of 10
+	Poster   string   `json:"poster,omitempty"`  // file in the TMDB cache folder
+	Backdrop string   `json:"backdrop,omitempty"`
+	Trailer  string   `json:"trailer,omitempty"` // YouTube video id
+	// HasVideos says the trailer was looked up (answers saved before trailers lack it).
+	HasVideos bool      `json:"hasVideos,omitempty"`
+	NotFound  bool      `json:"notFound,omitempty"` // TMDB had no match; try again after a while
+	Fetched   time.Time `json:"fetched"`
 }
 
 // A movie TMDB didn't find is looked up again after this long, in case it's been added.
@@ -102,6 +105,17 @@ func (t *TMDB) Lookup(title string, year int) (*Meta, error) {
 	if err := os.MkdirAll(t.dir, 0o755); err != nil {
 		return nil, err
 	}
+	if old := t.Cached(title, year); old != nil && old.TMDBID > 0 && !old.HasVideos {
+		// Saved before trailers: only the videos are missing.
+		m := *old
+		var v videoList
+		if err := t.get(fmt.Sprintf("/movie/%d/videos", m.TMDBID), url.Values{}, &v); err != nil {
+			return nil, err
+		}
+		m.Trailer, m.HasVideos = v.trailer(), true
+		t.save(title, year, &m)
+		return &m, nil
+	}
 	m, err := t.find(title, year)
 	if err != nil {
 		return nil, err
@@ -116,12 +130,56 @@ func (t *TMDB) Lookup(title string, year int) (*Meta, error) {
 			m.Backdrop = t.download("w1280", m.Backdrop, fmt.Sprintf("%d-backdrop", m.TMDBID))
 		}
 	}
+	t.save(title, year, m)
+	return m, nil
+}
+
+func (t *TMDB) save(title string, year int, m *Meta) {
 	b, _ := json.MarshalIndent(m, "", "  ")
 	tmp := filepath.Join(t.dir, metaKey(title, year)+".json.tmp")
 	if err := os.WriteFile(tmp, b, 0o644); err == nil {
 		_ = os.Rename(tmp, filepath.Join(t.dir, metaKey(title, year)+".json"))
 	}
-	return m, nil
+}
+
+type videoList struct {
+	Results []struct {
+		Key       string `json:"key"`
+		Site      string `json:"site"`
+		Type      string `json:"type"`
+		Official  bool   `json:"official"`
+		Size      int    `json:"size"`
+		Published string `json:"published_at"`
+	} `json:"results"`
+}
+
+// trailer picks the movie's YouTube trailer: an official one if there is, then a teaser,
+// the sharpest and then the oldest (re-releases add later trailers).
+func (v videoList) trailer() string {
+	best, bestScore := "", 0
+	bestPublished := ""
+	for _, r := range v.Results {
+		if r.Site != "YouTube" || r.Key == "" {
+			continue
+		}
+		score := 0
+		switch r.Type {
+		case "Trailer":
+			score = 400
+		case "Teaser":
+			score = 200
+		default:
+			continue
+		}
+		if r.Official {
+			score += 100
+		}
+		score += min(r.Size, 2160) / 100
+		if score > bestScore || score == bestScore && r.Published < bestPublished {
+			best, bestScore, bestPublished = r.Key, score, r.Published
+		}
+	}
+	return best
 }
 
 // find searches for the movie, with the year if there is one and then without it, and
@@ -158,13 +216,16 @@ func (t *TMDB) find(title string, year int) (*Meta, error) {
 		Genres      []struct {
 			Name string `json:"name"`
 		} `json:"genres"`
+		Videos videoList `json:"videos"`
 	}
-	if err := t.get(fmt.Sprintf("/movie/%d", best.ID), url.Values{}, &d); err != nil {
+	q := url.Values{"append_to_response": {"videos"}}
+	if err := t.get(fmt.Sprintf("/movie/%d", best.ID), q, &d); err != nil {
 		return nil, err
 	}
 	m := &Meta{
 		TMDBID: d.ID, Title: d.Title, Year: yearOf(d.ReleaseDate), Overview: d.Overview,
 		Tagline: d.Tagline, Runtime: d.Runtime, Poster: d.PosterPath, Backdrop: d.Backdrop,
+		Trailer: d.Videos.trailer(), HasVideos: true,
 	}
 	if d.VoteCount >= 10 { // a handful of votes says little
 		m.Rating = d.VoteAverage
@@ -340,7 +401,7 @@ func (l *Library) MetaWorker() {
 				}
 				l.mu.Lock()
 				for _, id := range q.ids {
-					if mv, ok := l.movies[id]; ok && mv.Meta == nil {
+					if mv, ok := l.movies[id]; ok && needsMeta(mv.Meta) {
 						mv.Meta = m
 					}
 				}
@@ -349,6 +410,11 @@ func (l *Library) MetaWorker() {
 			log.Printf("TMDB: found %d of %d movies", found, len(todo))
 		}
 	}
+}
+
+// needsMeta says a movie hasn't been looked up, or was before trailers were.
+func needsMeta(m *Meta) bool {
+	return m == nil || m.TMDBID > 0 && !m.HasVideos
 }
 
 type metaQuery struct {
@@ -363,7 +429,7 @@ func (l *Library) needingMeta() []metaQuery {
 	defer l.mu.Unlock()
 	byKey := map[string]*metaQuery{}
 	for id, m := range l.movies {
-		if m.Meta != nil || m.Title == "" {
+		if !needsMeta(m.Meta) || m.Title == "" {
 			continue
 		}
 		k := metaKey(m.Title, m.Year)

@@ -2,6 +2,7 @@
 
 mod api;
 mod files;
+mod player;
 mod server;
 mod settings;
 mod updates;
@@ -30,6 +31,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     *,
 };
+use player::PlayerWindow;
 use server::{Log, ServerProcess};
 use settings::Settings;
 use updates::{Installed, State as UpdateState};
@@ -141,6 +143,12 @@ enum Thumb {
     Missing,
 }
 
+struct Playing {
+    id: String,
+    window: PlayerWindow,
+    last_saved: Instant,
+}
+
 struct MoviesServer {
     settings: Settings,
     binary: Option<PathBuf>,
@@ -167,6 +175,9 @@ struct MoviesServer {
     next_update_check: Option<Instant>,
     /// Restart after installing the update on quit.
     relaunch: bool,
+    /// The movie playing in its own window.
+    playing: Option<Playing>,
+    trailer: Option<PlayerWindow>,
     _subscriptions: Vec<Subscription>,
     _poll: Task<()>,
 }
@@ -177,6 +188,12 @@ impl MoviesServer {
         let subscriptions = vec![
             cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify()),
             cx.on_app_quit(|this, _| {
+                // Remember where the movie was before the server goes.
+                if let Some(playing) = this.playing.take()
+                    && let Some((at, duration)) = playing.window.position()
+                {
+                    let _ = api::save_progress(this.settings.port, &playing.id, at, duration);
+                }
                 if let Some(server) = this.server.take() {
                     server.stop();
                 }
@@ -246,6 +263,8 @@ impl MoviesServer {
             update_percent: Arc::new(AtomicU8::new(0)),
             next_update_check,
             relaunch: false,
+            playing: None,
+            trailer: None,
             _subscriptions: subscriptions,
             _poll: poll,
         };
@@ -318,6 +337,7 @@ impl MoviesServer {
 
     /// Runs every second: notices a crashed server, refreshes the list and the log.
     fn tick(&mut self, cx: &mut Context<Self>) {
+        self.tick_player(cx);
         if let Some(server) = self.server.as_mut()
             && let Some(why) = server.exited()
         {
@@ -605,6 +625,98 @@ impl MoviesServer {
 
     fn movie_path(&self, movie: &Movie) -> Option<PathBuf> {
         Some(self.settings.folder.as_ref()?.join(&movie.file))
+    }
+
+    /// Opens the movie in a player window, `start` seconds in.
+    fn play(&mut self, movie: &Movie, start: f64, cx: &mut Context<Self>) {
+        if let Some(playing) = &self.playing
+            && playing.id == movie.id
+            && playing.window.is_open()
+        {
+            playing.window.focus();
+            return;
+        }
+        // One movie at a time: the one playing stops (and its place is saved).
+        if let Some(old) = self.playing.take()
+            && let Some((at, duration)) = old.window.position()
+        {
+            self.save_progress(old.id.clone(), at, duration, cx);
+        }
+        let url = api::url(self.settings.port, &movie.stream_url);
+        match PlayerWindow::movie(&url, &movie.title, start) {
+            Some(window) => {
+                self.playing = Some(Playing {
+                    id: movie.id.clone(),
+                    window,
+                    last_saved: Instant::now(),
+                })
+            }
+            None => self
+                .log
+                .push(format!("Couldn't open the player for {}", movie.title)),
+        }
+    }
+
+    /// Plays from the start, forgetting where it stopped.
+    fn start_over(&mut self, movie: &Movie, cx: &mut Context<Self>) {
+        let port = self.settings.port;
+        let movie = movie.clone();
+        cx.spawn(async move |this, cx| {
+            let id = movie.id.clone();
+            let _ = cx
+                .background_executor()
+                .spawn(async move { api::set_watched(port, &id, false) })
+                .await;
+            this.update(cx, |this, cx| this.play(&movie, 0.0, cx)).ok();
+        })
+        .detach();
+    }
+
+    fn show_trailer(&mut self, movie: &Movie) {
+        let Some(path) = &movie.trailer_url else {
+            return;
+        };
+        // Replacing the window closes the one before.
+        self.trailer = PlayerWindow::trailer(&api::url(self.settings.port, path), &movie.title);
+    }
+
+    /// Saves where the movie is every 10 seconds and when its window closes.
+    fn tick_player(&mut self, cx: &mut Context<Self>) {
+        if self.trailer.as_ref().is_some_and(|t| !t.is_open()) {
+            self.trailer = None;
+        }
+        let Some(playing) = &mut self.playing else {
+            return;
+        };
+        let open = playing.window.is_open();
+        if !open || playing.last_saved.elapsed() >= Duration::from_secs(10) {
+            playing.last_saved = Instant::now();
+            if let Some((at, duration)) = playing.window.position() {
+                let id = playing.id.clone();
+                self.save_progress(id, at, duration, cx);
+            }
+        }
+        if !open {
+            self.playing = None;
+        }
+    }
+
+    fn save_progress(&mut self, id: String, at: f64, duration: f64, cx: &mut Context<Self>) {
+        let port = self.settings.port;
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { api::save_progress(port, &id, at, duration) })
+                .await;
+            this.update(cx, |this, cx| match result {
+                Ok(()) => this.refresh(false, cx),
+                Err(e) => this
+                    .log
+                    .push(format!("Couldn't save where the movie is: {e}")),
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn set_watched(&mut self, id: String, watched: bool, cx: &mut Context<Self>) {
@@ -1471,10 +1583,51 @@ impl MoviesServer {
                         ),
                         None => col,
                     })
+                    .when(!movie.playable(), |col| {
+                        col.child(div().text_sm().text_color(soft).child(
+                            if movie.status == "failed" {
+                                "This file can't be played.".to_string()
+                            } else {
+                                format!(
+                                    "Getting this movie ready to play… {}%",
+                                    (movie.progress * 100.0).round()
+                                )
+                            },
+                        ))
+                    })
                     .child(
                         h_flex()
                             .pt_2()
                             .gap_2()
+                            .flex_wrap()
+                            .when(movie.playable(), |row| {
+                                let resume = movie.resume_at();
+                                let label = match resume {
+                                    Some(at) => format!("▶ Resume from {}", timestamp(at)),
+                                    None => "▶ Play".to_string(),
+                                };
+                                let m = movie.clone();
+                                row.child(glass_button("play", label, Glass::Prominent).on_click(
+                                    cx.listener(move |this, _, _, cx| {
+                                        this.play(&m, resume.unwrap_or(0.0), cx)
+                                    }),
+                                ))
+                                .when(resume.is_some(), |row| {
+                                    let m = movie.clone();
+                                    row.child(
+                                        glass_button("start-over", "Start Over", Glass::Plain)
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.start_over(&m, cx)
+                                            })),
+                                    )
+                                })
+                            })
+                            .when(movie.trailer_url.is_some(), |row| {
+                                let m = movie.clone();
+                                row.child(glass_button("trailer", "Trailer", Glass::Plain).on_click(
+                                    cx.listener(move |this, _, _, _| this.show_trailer(&m)),
+                                ))
+                            })
                             .child({
                                 let id = movie.id.clone();
                                 glass_button(
@@ -1484,12 +1637,17 @@ impl MoviesServer {
                                     } else {
                                         "Mark as Watched"
                                     },
-                                    Glass::Prominent,
+                                    Glass::Plain,
                                 )
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                         this.set_watched(id.clone(), !watched, cx)
                                     }))
-                            })
+                            }),
+                    )
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .flex_wrap()
                             .child(glass_button("rename", "Rename…", Glass::Plain).on_click({
                                 let movie = movie.clone();
                                 cx.listener(move |this, _, window, cx| {
@@ -1678,6 +1836,17 @@ fn watch_state(movie: &Movie) -> String {
         Some(_) => String::new(),
         None if movie.watched => "Watched".into(),
         None => String::new(),
+    }
+}
+
+/// "1:02:05" or "12:40"
+fn timestamp(seconds: f64) -> String {
+    let t = seconds.max(0.0) as u64;
+    let (h, m, s) = (t / 3600, t / 60 % 60, t % 60);
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}")
     }
 }
 

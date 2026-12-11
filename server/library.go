@@ -79,6 +79,8 @@ type MovieView struct {
 	Rating      float64  `json:"rating,omitempty"`      // out of 10
 	PosterURL   string   `json:"posterURL,omitempty"`   // portrait cover; empty if there's none
 	BackdropURL string   `json:"backdropURL,omitempty"` // wide picture; empty if there's none
+	Trailer     string   `json:"trailer,omitempty"`     // YouTube video id
+	TrailerURL  string   `json:"trailerURL,omitempty"`  // a page that plays it
 
 	// Where someone stopped watching, kept on the server so every TV sees it.
 	Position  float64 `json:"position,omitempty"`  // seconds; 0 when not started or finished
@@ -122,6 +124,9 @@ func (l *Library) view(m *Movie) MovieView {
 		v.TMDBID, v.Overview, v.Tagline, v.Genres, v.Rating = d.TMDBID, d.Overview, d.Tagline, d.Genres, d.Rating
 		if d.Backdrop != "" {
 			v.BackdropURL = "/backdrop/" + m.ID + "?v=" + shortHash(d.Backdrop)[:6]
+		}
+		if d.Trailer != "" {
+			v.Trailer, v.TrailerURL = d.Trailer, "/trailer/"+m.ID
 		}
 	}
 	switch {

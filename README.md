@@ -25,8 +25,9 @@ Three parts:
     - DTS and TrueHD audio become Dolby Digital Plus, keeping surround sound.
     - Old video formats like Xvid become H.264, using the Mac's hardware encoder.
   - Text subtitles, both embedded and `.srt`/`.ass` files next to the movie, become subtitle tracks you can pick in the player.
-- **Covers and details:** the server looks each movie up on [TMDB](https://www.themoviedb.org) by the title and year in its file name, and keeps its poster, backdrop, real title, description, genres and rating. Each movie is looked up once; ones TMDB doesn't know keep the file name's title and a frame from the video. A `Movie.jpg`, `Movie-poster.jpg`, or `poster.jpg` in a folder with one movie is used as its poster instead.
+- **Covers and details:** the server looks each movie up on [TMDB](https://www.themoviedb.org) by the title and year in its file name, and keeps its poster, backdrop, real title, description, genres, rating and trailer. Each movie is looked up once; ones TMDB doesn't know keep the file name's title and a frame from the video. A `Movie.jpg`, `Movie-poster.jpg`, or `poster.jpg` in a folder with one movie is used as its poster instead.
 - **Watch progress:** the server keeps where you stopped in each movie, so every Apple TV, the browser page and the Mac app show the same thing: a progress bar on the poster, "Continue Watching", "Resume" and "Start Over", and a checkmark once a movie is watched (past 95%, or with "Mark as Watched").
+- **Trailers:** a Trailer button wherever TMDB lists one. Trailers are on YouTube: the Mac app and browsers play them in a window, and the Apple TV opens them in the YouTube app (tvOS apps can't show web pages, and YouTube videos only play in YouTube's own player).
 - **Browsers:** the server also has a simple web page, so phones and laptops can watch too.
 
 ## Run the server
@@ -59,6 +60,8 @@ Instead of running the server in a terminal, you can use **MovieStream**, a Mac 
 - **Sharing:** pick your movies folder once, and it starts sharing whenever the app is open.
 - **Library:** looks like the Apple TV app: Continue Watching with how much is left, Recently Added, and every movie as a poster, with a progress bar or a checkmark once it's watched. Search finds movies by title or file name. Converting happens by itself in the background, so the app doesn't show it.
 - **Per movie:** click a poster for its backdrop, details and description, as on the TV, and:
+  - **Play, or Resume and Start Over:** plays in its own window with Apple's player (the one QuickTime uses: full screen, picture in picture, AirPlay, audio and subtitle choices). Where you stop is saved, so the Apple TV picks up from there, and the other way round.
+  - **Trailer.**
   - **Mark as Watched / Unwatched,** for every Apple TV at once.
   - **Rename:** renames the file along with its subtitle and poster files.
   - **Show in Finder.**

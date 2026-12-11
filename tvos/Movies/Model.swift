@@ -28,6 +28,8 @@ struct Movie: Codable, Identifiable, Hashable {
     var rating: Double?
     var posterURL: String?
     var backdropURL: String?
+    /// The YouTube video id of its trailer.
+    var trailer: String?
 
     // Kept on the server, so every Apple TV sees it.
     var position: Double?

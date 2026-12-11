@@ -4,6 +4,8 @@ struct MovieDetailView: View {
     @EnvironmentObject private var model: AppModel
     @State var movie: Movie
     @State private var playback: Playback?
+    @State private var needsYouTube = false
+    @Environment(\.openURL) private var openURL
 
     struct Playback: Identifiable {
         let id = UUID()
@@ -88,6 +90,7 @@ struct MovieDetailView: View {
                         Label("Play", systemImage: "play.fill")
                     }
                 }
+                trailerButton
                 if current.isWatched && resumeAt == nil {
                     Button {
                         model.clearProgress(movie.id)
@@ -112,6 +115,7 @@ struct MovieDetailView: View {
                 Text("Its format has to be converted once. After that it plays right away.")
                     .font(.callout)
                     .foregroundStyle(.white.opacity(0.75))
+                trailerButton
             }
         case .failed:
             VStack(alignment: .leading, spacing: 20) {
@@ -120,6 +124,25 @@ struct MovieDetailView: View {
                 Button("Try Again") {
                     Task { await followPreparation(start: true) }
                 }
+            }
+        }
+    }
+
+    /// Trailers are on YouTube, which only plays in its own app on Apple TV.
+    @ViewBuilder
+    private var trailerButton: some View {
+        if let key = movie.trailer, let url = URL(string: "youtube://watch/\(key)") {
+            Button {
+                openURL(url) { opened in
+                    if !opened { needsYouTube = true }
+                }
+            } label: {
+                Label("Trailer", systemImage: "film")
+            }
+            .alert("Trailers play in the YouTube app", isPresented: $needsYouTube) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Get YouTube from the App Store on this Apple TV, then try again.")
             }
         }
     }

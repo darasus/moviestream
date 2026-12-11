@@ -33,7 +33,10 @@ func fakeTMDB(t *testing.T, token string) (*TMDB, *[]string) {
 			_, _ = w.Write([]byte(`{"id": 949, "title": "Heat", "release_date": "1995-12-15",
 				"overview": "A group of high-end professional thieves…", "runtime": 170,
 				"vote_average": 7.9, "vote_count": 7000, "poster_path": "/heat.jpg",
-				"backdrop_path": "/heat-wide.jpg", "genres": [{"name": "Crime"}, {"name": "Drama"}]}`))
+				"backdrop_path": "/heat-wide.jpg", "genres": [{"name": "Crime"}, {"name": "Drama"}],
+				"videos": ` + heatVideos + `}`))
+		case r.URL.Path == "/movie/949/videos":
+			_, _ = w.Write([]byte(heatVideos))
 		case strings.HasPrefix(r.URL.Path, "/img/"):
 			_, _ = w.Write([]byte("jpeg"))
 		default:
@@ -46,6 +49,15 @@ func fakeTMDB(t *testing.T, token string) (*TMDB, *[]string) {
 	return tm, &asked
 }
 
+const heatVideos = `{"results": [
+	{"key": "featurette", "site": "YouTube", "type": "Featurette", "official": true, "size": 1080},
+	{"key": "fan-cut", "site": "YouTube", "type": "Trailer", "official": false, "size": 1080},
+	{"key": "vimeo", "site": "Vimeo", "type": "Trailer", "official": true, "size": 1080},
+	{"key": "rerelease", "site": "YouTube", "type": "Trailer", "official": true, "size": 1080, "published_at": "2017-01-01T00:00:00.000Z"},
+	{"key": "original", "site": "YouTube", "type": "Trailer", "official": true, "size": 1080, "published_at": "1995-09-01T00:00:00.000Z"},
+	{"key": "teaser", "site": "YouTube", "type": "Teaser", "official": true, "size": 2160}
+]}`
+
 func TestTMDBLookupPicksTheRightYearAndSavesPictures(t *testing.T) {
 	tm, _ := fakeTMDB(t, "eyJhbGciOiJIUzI1NiJ9.token.sig")
 	m, err := tm.Lookup("Heat", 1995)
@@ -55,6 +67,9 @@ func TestTMDBLookupPicksTheRightYearAndSavesPictures(t *testing.T) {
 	if m.TMDBID != 949 || m.Year != 1995 || m.Runtime != 170 || m.Rating != 7.9 ||
 		strings.Join(m.Genres, ",") != "Crime,Drama" {
 		t.Fatalf("got %+v", m)
+	}
+	if m.Trailer != "original" || !m.HasVideos {
+		t.Fatalf("trailer: %q", m.Trailer)
 	}
 	if m.Poster != "949-poster.jpg" || m.Backdrop != "949-backdrop.jpg" {
 		t.Fatalf("pictures: %q %q", m.Poster, m.Backdrop)
@@ -150,5 +165,30 @@ func TestTMDBTokenPrefersTheEnvironmentOverTheBuiltInKey(t *testing.T) {
 	t.Setenv("TMDB_TOKEN", "  from-env  ")
 	if got := tmdbToken(); got != "from-env" {
 		t.Fatalf("with TMDB_TOKEN set, got %q, want it", got)
+	}
+}
+
+func TestTMDBAddsTrailersToAnswersSavedBeforeThem(t *testing.T) {
+	tm, asked := fakeTMDB(t, "eyJhbGciOiJIUzI1NiJ9.token.sig")
+	old := &Meta{TMDBID: 949, Title: "Heat", Year: 1995, Overview: "kept", Poster: "949-poster.jpg"}
+	if err := os.MkdirAll(tm.dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tm.save("Heat", 1995, old)
+	if !needsMeta(tm.Cached("Heat", 1995)) {
+		t.Fatal("an answer without trailers should be looked up again")
+	}
+	m, err := tm.Lookup("Heat", 1995)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Trailer != "original" || m.Overview != "kept" || m.Poster != "949-poster.jpg" {
+		t.Fatalf("got %+v", m)
+	}
+	if len(*asked) != 1 || !strings.HasPrefix((*asked)[0], "/movie/949/videos") {
+		t.Fatalf("should only ask for the videos, asked %v", *asked)
+	}
+	if needsMeta(tm.Cached("Heat", 1995)) || needsMeta(&Meta{NotFound: true}) {
+		t.Fatal("looked up again after the trailer was added")
 	}
 }

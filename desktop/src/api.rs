@@ -16,6 +16,17 @@ pub struct Movie {
     /// Unix seconds the file appeared.
     #[serde(default)]
     pub added: i64,
+    /// "ready" once it plays; before that the server is converting it.
+    #[serde(default)]
+    pub status: String,
+    /// How far converting has got, from 0 to 1.
+    #[serde(default)]
+    pub progress: f64,
+    #[serde(default, rename = "streamURL")]
+    pub stream_url: String,
+    /// A page that plays the movie's YouTube trailer, if TMDB has one.
+    #[serde(default, rename = "trailerURL")]
+    pub trailer_url: Option<String>,
 
     // From TMDB, when the server found the movie.
     #[serde(default)]
@@ -53,6 +64,10 @@ impl Movie {
         (self.duration > 0.0).then(|| (at / self.duration).clamp(0.0, 1.0) as f32)
     }
 
+    pub fn playable(&self) -> bool {
+        self.status == "ready"
+    }
+
     /// The tall picture: TMDB's poster, or else a frame from the video.
     pub fn poster(&self) -> &str {
         self.poster_url.as_deref().unwrap_or(&self.thumb_url)
@@ -64,7 +79,7 @@ impl Movie {
     }
 }
 
-fn url(port: u16, path: &str) -> String {
+pub fn url(port: u16, path: &str) -> String {
     format!("http://127.0.0.1:{port}{path}")
 }
 
@@ -101,6 +116,17 @@ pub fn set_watched(port: u16, id: &str, watched: bool) -> Result<(), String> {
         ureq::delete(url(port, &path)).call()
     };
     result.map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Tells the server where playback is (at the very end, that the movie was watched).
+pub fn save_progress(port: u16, id: &str, position: f64, duration: f64) -> Result<(), String> {
+    ureq::put(url(port, &format!("/api/movies/{id}/progress")))
+        .header("Content-Type", "application/json")
+        .send(format!(
+            r#"{{"position": {position}, "duration": {duration}}}"#
+        ))
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 pub fn bytes(port: u16, path: &str) -> Result<Vec<u8>, String> {
