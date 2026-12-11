@@ -1,4 +1,4 @@
-//! Movies Server: a Mac app that runs the moviestream server and manages the movie files.
+//! MovieStream: a Mac app that runs the moviestream server and manages the movie files.
 
 mod api;
 mod files;
@@ -52,13 +52,13 @@ fn with_view(cx: &mut App, f: impl FnOnce(&mut MoviesServer, &mut Context<Movies
 
 fn set_menus(auto_update: bool, cx: &mut App) {
     cx.set_menus(vec![Menu {
-        name: "Movies Server".into(),
+        name: "MovieStream".into(),
         items: vec![
             MenuItem::action("Check for Updates…", CheckForUpdates),
             MenuItem::action("Check for Updates Automatically", ToggleAutoUpdate)
                 .checked(auto_update),
             MenuItem::separator(),
-            MenuItem::action("Quit Movies Server", Quit),
+            MenuItem::action("Quit MovieStream", Quit),
         ],
         disabled: false,
     }]);
@@ -95,7 +95,7 @@ fn main() {
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("Movies Server".into()),
+                    title: Some("MovieStream".into()),
                     ..Default::default()
                 }),
                 window_min_size: Some(size(px(820.), px(520.))),
@@ -187,12 +187,12 @@ impl MoviesServer {
                  put it next to this app or on your PATH, or set MOVIESTREAM_SERVER.",
             );
         }
-        // `movies-server <folder>` uses that folder for this run without remembering it.
+        // `moviestream-app <folder>` uses that folder for this run without remembering it.
         let mut settings = Settings::load();
         if let Some(folder) = std::env::args_os().nth(1) {
             settings.folder = Some(PathBuf::from(folder));
         }
-        log.push(format!("Movies Server {}", updates::CURRENT));
+        log.push(format!("MovieStream {}", updates::CURRENT));
         let (installed, update) = match updates::installed() {
             Ok(installed) => (Some(installed), UpdateState::Idle),
             Err(why) => (None, UpdateState::Disabled(why)),
@@ -438,7 +438,7 @@ impl MoviesServer {
                 if manual {
                     self.notify(
                         Notification::info(format!(
-                            "Version {version} is ready. Restart Movies Server to finish updating."
+                            "Version {version} is ready. Restart MovieStream to finish updating."
                         )),
                         cx,
                     );
@@ -464,7 +464,7 @@ impl MoviesServer {
                         if manual {
                             this.notify(
                                 Notification::success(format!(
-                                    "Movies Server {} is the latest version.",
+                                    "MovieStream {} is the latest version.",
                                     updates::CURRENT
                                 )),
                                 cx,
@@ -484,8 +484,7 @@ impl MoviesServer {
             let version = release.version.clone();
             percent.store(0, Ordering::Relaxed);
             this.update(cx, |this, cx| {
-                this.log
-                    .push(format!("Downloading Movies Server {version}…"));
+                this.log.push(format!("Downloading MovieStream {version}…"));
                 this.update = UpdateState::Downloading {
                     version: version.clone(),
                 };
@@ -503,7 +502,7 @@ impl MoviesServer {
             this.update(cx, |this, cx| match downloaded {
                 Ok(app) => {
                     this.log.push(format!(
-                        "Movies Server {version} is ready. It installs when you quit or restart."
+                        "MovieStream {version} is ready. It installs when you quit or restart."
                     ));
                     this.update = UpdateState::Ready { version, app };
                     cx.notify();

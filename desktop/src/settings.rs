@@ -34,6 +34,15 @@ impl Default for Settings {
 fn file() -> Option<PathBuf> {
     Some(
         dirs::config_dir()?
+            .join("MovieStream")
+            .join("settings.json"),
+    )
+}
+
+/// Where versions before the rename to MovieStream kept their settings.
+fn old_file() -> Option<PathBuf> {
+    Some(
+        dirs::config_dir()?
             .join("Movies Server")
             .join("settings.json"),
     )
@@ -43,6 +52,7 @@ impl Settings {
     pub fn load() -> Self {
         file()
             .and_then(|f| fs::read_to_string(f).ok())
+            .or_else(|| old_file().and_then(|f| fs::read_to_string(f).ok()))
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default()
     }

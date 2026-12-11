@@ -1,4 +1,4 @@
-# Movies: a minimal Plex alternative for your home network
+# MovieStream: a minimal Plex alternative for your home network
 
 [![Build](https://github.com/darasus/moviestream/actions/workflows/build.yml/badge.svg)](https://github.com/darasus/moviestream/actions/workflows/build.yml)
 
@@ -6,7 +6,12 @@ Three parts:
 
 - **`server/`**: a small Go program that runs on your Mac and serves a folder of movies.
 - **`tvos/`**: an Apple TV app (SwiftUI) that finds the server by itself, shows your movies, and plays them.
-- **`desktop/`**: a Mac app (Rust, [GPUI](https://www.gpui.rs)) that runs the server for you and manages your movie files.
+- **`desktop/`**: MovieStream for Mac (Rust, [GPUI](https://www.gpui.rs)), an app that runs the server for you and manages your movie files.
+
+## Install
+
+- **Mac:** download [MovieStream.dmg](https://github.com/darasus/moviestream/releases/latest/download/MovieStream.dmg) from the latest release, open it and drag MovieStream to Applications. It needs an Apple Silicon Mac and ffmpeg (`brew install ffmpeg`). After that it updates itself.
+- **Apple TV:** MovieStream is in TestFlight. Install the TestFlight app on the Apple TV, sign in with the Apple Account that was added as a tester, and install MovieStream from there. New versions show up in TestFlight with each release.
 
 ## How it works
 
@@ -25,7 +30,7 @@ Three parts:
 
 ## Run the server
 
-Needs ffmpeg (`brew install ffmpeg`). Download the server for your computer from the [latest release](https://github.com/darasus/moviestream/releases/latest) (`moviestream-darwin-arm64.tar.gz` for an Apple Silicon Mac) and unpack it, or build it yourself with Go:
+The Mac app runs the server for you. To run it on its own, for example on a Linux machine, build it with Go. It needs ffmpeg (`brew install ffmpeg`).
 
 ```bash
 cd server && go build -o moviestream .
@@ -46,7 +51,7 @@ The first time it runs, macOS asks whether `moviestream` may accept incoming con
 
 ## The Mac app
 
-Instead of running the server in a terminal, you can use **Movies Server**, a Mac app with the server built in.
+Instead of running the server in a terminal, you can use **MovieStream**, a Mac app with the server built in.
 
 - **Sharing:** pick your movies folder once, and it starts sharing whenever the app is open. The toolbar shows the address other devices can use. "Stop Sharing" takes the library off the network.
 - **Library:** every movie with its thumbnail, format, length and size, and whether Apple TV plays it as is, needs converting, or is converting right now (with progress). Search filters the list.
@@ -56,25 +61,25 @@ Instead of running the server in a terminal, you can use **Movies Server**, a Ma
   - **Show in Finder.**
   - **Move to Trash:** takes its subtitle and poster files too, so nothing is left behind, and you can put them back.
 - **Server log:** at the bottom of the window.
-- **Updates:** the app checks [Releases](https://github.com/darasus/moviestream/releases) when it starts and every six hours, downloads a new version in the background, and installs it when you quit, or right away with the **Restart to Update** button that appears in the toolbar. Turn the scheduled checks off with Movies Server → Check for Updates Automatically; Check for Updates… always works.
+- **Updates:** the app checks [Releases](https://github.com/darasus/moviestream/releases) when it starts and every six hours, downloads a new version in the background, and installs it when you quit, or right away with the **Restart to Update** button that appears in the toolbar. Turn the scheduled checks off with MovieStream → Check for Updates Automatically; Check for Updates… always works.
 
 Quitting the app stops the server. So does the app crashing or being force-quit: the server watches for that and shuts down too.
 
-Download `Movies-Server-macOS.zip` from the [latest release](https://github.com/darasus/moviestream/releases/latest), unzip it and drag the app to Applications. It runs on Apple Silicon Macs and needs ffmpeg (`brew install ffmpeg`).
-
-Or build it yourself (needs Rust, Go, Xcode and ffmpeg):
+To build it yourself (needs Rust, Go, Xcode and ffmpeg):
 
 ```bash
 cd desktop && ./bundle.sh
 ```
 
-That makes `desktop/dist/Movies Server.app`; drag it to Applications. While working on it, `cargo run -- ~/Movies` runs it against a folder without remembering that folder. Each pipeline run also attaches a zipped build of the app.
+That makes `desktop/dist/MovieStream.app` and `desktop/dist/MovieStream.dmg`. While working on it, `cargo run -- ~/Movies` runs it against a folder without remembering that folder. Each pipeline run also attaches a build of the DMG.
 
-Releases from 0.2.0 on are signed with a Developer ID and notarized by Apple, so they open like any other app and update themselves. 0.1.0 can't update itself: download the latest version once. Builds you make yourself, and pipeline builds of `master`, are signed ad hoc: macOS blocks them on another Mac until you allow them under System Settings → Privacy & Security → Open Anyway, and they don't update themselves.
+Releases from 0.2.0 on are signed with a Developer ID and notarized by Apple, so they open like any other app and update themselves. 0.1.0 (then called Movies Server) can't update itself: download the latest version once. Builds you make yourself, and pipeline builds of `master`, are signed ad hoc: macOS blocks them on another Mac until you allow them under System Settings → Privacy & Security → Open Anyway, and they don't update themselves.
 
-An update is installed only if it matches the release's `SHA256SUMS.txt`, says it's the version the release names, and is signed by the same Apple developer team as the app you have.
+An update is installed only if it matches the SHA-256 digest GitHub reports for the DMG, the DMG and the app in it are signed by the same Apple developer team as the app you have, and the app is the version the release names.
 
-## Put the app on your Apple TV
+## Run the Apple TV app from Xcode
+
+Releases go to TestFlight (see [Install](#install)). To run your own changes on the TV:
 
 1. Pair the Apple TV with the Mac:
    - On the Apple TV: Settings → Remotes and Devices → Remote App and Devices.
@@ -83,7 +88,7 @@ An update is installed only if it matches the release's `SHA256SUMS.txt`, says i
 3. In the **Movies** target → Signing & Capabilities, choose your Team (your Apple ID). If Xcode complains about the bundle ID, change it to something unique.
 4. Choose your Apple TV as the run destination and press Run.
 
-With a free Apple ID, the app stops opening after 7 days and has to be run from Xcode again. A paid Apple Developer account ($99/year) makes it last a year, and TestFlight is another option.
+With a free Apple ID, the app stops opening after 7 days and has to be run from Xcode again. The Xcode project and target are still called Movies; the app shows up as MovieStream.
 
 If you add Swift files, run `xcodegen generate` in `tvos/` to update the project (`brew install xcodegen`).
 The app icon and Top Shelf images are drawn by `tvos/scripts/make_icons.swift` (`swift scripts/make_icons.swift Movies`).
@@ -94,7 +99,7 @@ The app icon and Top Shelf images are drawn by `tvos/scripts/make_icons.swift` (
 
 - **Server:** checks formatting, runs `go vet` and the tests, and builds binaries for macOS and Linux (arm64 and x86-64). They're attached to the run as the `moviestream-server` artifact.
 - **Apple TV app:** builds the app for the tvOS Simulator, without code signing.
-- **Desktop app:** checks formatting, runs clippy and the tests, and builds `Movies Server.app`. The app is attached to the run as the `movies-server-app` artifact.
+- **Desktop app:** checks formatting, runs clippy and the tests, and builds `MovieStream.dmg`. It's attached to the run as the `moviestream-macos` artifact.
 
 ### Releases
 
@@ -104,17 +109,33 @@ First bump `version` in `desktop/Cargo.toml` and merge that to `master`. The app
 git tag v0.2.0 && git push origin v0.2.0
 ```
 
-That runs the same checks and, if they all pass, publishes a [GitHub Release](https://github.com/darasus/moviestream/releases) with the Mac app, the server for each platform, a `SHA256SUMS.txt`, and notes listing the changes since the last release. Unlike run artifacts, release downloads don't need a GitHub login and don't expire. The Apple TV app isn't included, because it's installed from Xcode.
+That runs the same checks and, if they all pass:
 
-To sign and notarize the Mac app, add these repository secrets (Settings → Secrets and variables → Actions). Without them a release is signed ad hoc, and the pipeline warns that it can't update itself.
+- publishes a [GitHub Release](https://github.com/darasus/moviestream/releases) with one file, `MovieStream.dmg`, signed with your Developer ID and notarized, plus notes listing the changes since the last release;
+- uploads the Apple TV app to TestFlight with the same version, and says in the release notes which build it is.
 
-- `MAC_CSC_LINK`: your "Developer ID Application" certificate and its private key, exported from Keychain Access as a `.p12` file, base64-encoded (`base64 -i cert.p12`).
-- `MAC_CSC_KEY_PASSWORD`: the password you gave the `.p12` file.
-- `APPLE_ID`: the Apple Account email of your developer account.
-- `APPLE_APP_SPECIFIC_PASSWORD`: an [app-specific password](https://account.apple.com) for that account, which `notarytool` uses.
-- `APPLE_TEAM_ID`: your 10-character Team ID.
+Release downloads don't need a GitHub login and don't expire.
 
-To sign a local build the same way, pass the identity from your keychain: `SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./bundle.sh`.
+**Mac signing.** Run this with your "Developer ID Application" certificate exported from Keychain Access (My Certificates → right-click → Export, with a password). It asks for the export password, your Apple ID and an [app-specific password](https://account.apple.com), checks them with Apple, and stores the `MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` secrets. Without them a release is signed ad hoc and can't update itself.
+
+```bash
+./scripts/setup-signing.sh ~/Downloads/Certificates.p12
+```
+
+**TestFlight**, once:
+
+1. Register the bundle ID `dev.moviestream.tv` at [developer.apple.com](https://developer.apple.com/account/resources/identifiers/list) → Identifiers → +.
+2. In [App Store Connect](https://appstoreconnect.apple.com/apps), add a new tvOS app with that bundle ID. The store name has to be unique across the App Store; the TV shows the name from the app itself, MovieStream.
+3. Under the app's TestFlight tab, add yourself (and anyone else) to an internal testing group with automatic distribution.
+4. In Users and Access → Integrations → Team Keys, create a key with the Admin role, download the `.p8` file, and run this. It checks the key with Apple and stores the `ASC_KEY_P8`, `ASC_KEY_ID` and `ASC_ISSUER_ID` secrets:
+
+```bash
+./scripts/setup-testflight.sh ~/Downloads/AuthKey_XXXXXXXXXX.p8
+```
+
+Without these secrets the release still publishes the DMG, and its notes say the TV app wasn't uploaded.
+
+To sign a local build like a release, pass the identity from your keychain: `SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./bundle.sh`.
 
 ## Limits, on purpose
 

@@ -5,7 +5,7 @@ edition = "2024"
 description = "Mac app that runs the moviestream server and manages the movie library"
 
 [[bin]]
-name = "movies-server"
+name = "moviestream-app"
 path = "src/main.rs"
 
 [dependencies]

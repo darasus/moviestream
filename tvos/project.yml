@@ -21,7 +21,11 @@ targets:
     info:
       path: Movies/Info.plist
       properties:
-        CFBundleDisplayName: Movies
+        CFBundleDisplayName: MovieStream
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # Only Apple's own networking: TestFlight then skips the export compliance question.
+        ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         UIRequiredDeviceCapabilities: [arm64]
         UIUserInterfaceStyle: Dark
@@ -29,5 +33,5 @@ targets:
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
           NSAllowsLocalNetworking: true
-        NSLocalNetworkUsageDescription: Movies looks for the movie server on your computer.
+        NSLocalNetworkUsageDescription: MovieStream looks for the movie server on your computer.
         NSBonjourServices: [_moviestream._tcp]

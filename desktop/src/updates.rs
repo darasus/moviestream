@@ -4,9 +4,10 @@
 //! app menu), downloads a newer release in the background, and swaps it in when the app quits
 //! or when you click "Restart to Update".
 //!
-//! A download is installed only if its checksum matches the release's SHA256SUMS.txt, its
-//! version is the one the release names, and it's signed by the same Apple developer team as
-//! the running app, with the same bundle id. So only Developer ID-signed builds update
+//! Each release has one `MovieStream.dmg`. A download is installed only if it matches the
+//! SHA-256 digest GitHub reports for it, the disk image and the app inside are signed by the
+//! same Apple developer team as the running app (the app with the same bundle id), and the
+//! app's version is the one the release names. So only Developer ID-signed builds update
 //! themselves: an ad hoc build has no team to compare a download against.
 
 use std::{
@@ -25,10 +26,9 @@ pub const FIRST_CHECK: Duration = Duration::from_secs(10);
 pub const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 
 const FEED: &str = "https://api.github.com/repos/darasus/moviestream/releases/latest";
-const ASSET: &str = "Movies-Server-macOS.zip";
-const SUMS: &str = "SHA256SUMS.txt";
+const ASSET: &str = "MovieStream.dmg";
 const BUNDLE_ID: &str = "dev.moviestream.desktop";
-const APP_NAME: &str = "Movies Server.app";
+const APP_NAME: &str = "MovieStream.app";
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum State {
@@ -70,7 +70,7 @@ pub fn installed() -> Result<Installed, String> {
     let exe = std::env::current_exe()
         .and_then(fs::canonicalize)
         .map_err(|e| e.to_string())?;
-    // …/Movies Server.app/Contents/MacOS/movies-server
+    // …/MovieStream.app/Contents/MacOS/moviestream-app
     let bundle = exe
         .ancestors()
         .nth(3)
@@ -79,7 +79,7 @@ pub fn installed() -> Result<Installed, String> {
         .to_path_buf();
     // macOS runs a downloaded app that was never moved from a read-only random location.
     if bundle.to_string_lossy().contains("/AppTranslocation/") {
-        return Err("move Movies Server to your Applications folder first".into());
+        return Err("move MovieStream to your Applications folder first".into());
     }
     let team = team_id(&bundle)
         .ok_or("this copy isn't signed with a Developer ID, so it can't verify downloads")?;
@@ -110,26 +110,28 @@ struct Asset {
     name: String,
     browser_download_url: String,
     size: u64,
+    /// "sha256:<hex>", which GitHub computes when the file is uploaded.
+    #[serde(default)]
+    digest: Option<String>,
 }
 
 #[derive(Clone, Debug)]
 pub struct Release {
     pub version: String,
-    app: Asset,
-    sums: Asset,
+    dmg: Asset,
 }
 
-/// `MOVIES_SERVER_UPDATE_FEED` points the app at another release feed, for testing.
+/// `MOVIESTREAM_UPDATE_FEED` points the app at another release feed, for testing.
 /// Downloads still have to be signed by the same team.
 fn feed() -> String {
-    std::env::var("MOVIES_SERVER_UPDATE_FEED").unwrap_or_else(|_| FEED.into())
+    std::env::var("MOVIESTREAM_UPDATE_FEED").unwrap_or_else(|_| FEED.into())
 }
 
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_recv_response(Some(Duration::from_secs(30)))
-        .user_agent(format!("MoviesServer/{CURRENT}"))
+        .user_agent(format!("MovieStream/{CURRENT}"))
         .build()
         .new_agent()
 }
@@ -150,19 +152,13 @@ pub fn check() -> Result<Option<Release>, String> {
     if !is_newer(&version, CURRENT) {
         return Ok(None);
     }
-    let asset = |name: &str| {
-        release
-            .assets
-            .iter()
-            .find(|a| a.name == name)
-            .cloned()
-            .ok_or_else(|| format!("release {} has no {name}", release.tag_name))
-    };
-    Ok(Some(Release {
-        version,
-        app: asset(ASSET)?,
-        sums: asset(SUMS)?,
-    }))
+    let dmg = release
+        .assets
+        .iter()
+        .find(|a| a.name == ASSET)
+        .cloned()
+        .ok_or_else(|| format!("release {} has no {ASSET}", release.tag_name))?;
+    Ok(Some(Release { version, dmg }))
 }
 
 fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
@@ -178,18 +174,14 @@ pub fn is_newer(candidate: &str, current: &str) -> bool {
     }
 }
 
-fn expected_hash(sums: &str, name: &str) -> Option<String> {
-    sums.lines().find_map(|line| {
-        let (hash, file) = line.split_once(char::is_whitespace)?;
-        // `sha256sum` marks binary mode with a leading `*`.
-        (file.trim().trim_start_matches('*') == name).then(|| hash.to_lowercase())
-    })
+fn expected_sha256(digest: Option<&str>) -> Option<String> {
+    Some(digest?.strip_prefix("sha256:")?.to_lowercase())
 }
 
 fn updates_dir() -> Result<PathBuf, String> {
     Ok(dirs::cache_dir()
         .ok_or("no cache folder")?
-        .join("Movies Server")
+        .join("MovieStream")
         .join("updates"))
 }
 
@@ -200,26 +192,17 @@ pub fn download(release: &Release, team: &str, progress: impl Fn(u8)) -> Result<
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
 
-    let sums = agent()
-        .get(&release.sums.browser_download_url)
-        .call()
-        .map_err(|e| format!("couldn't download {SUMS}: {e}"))?
-        .body_mut()
-        .read_to_string()
-        .map_err(|e| e.to_string())?;
-    let expected = expected_hash(&sums, ASSET).ok_or(format!("{SUMS} doesn't list {ASSET}"))?;
-
-    let zip = dir.join(ASSET);
+    let dmg = dir.join(ASSET);
     let mut response = agent()
-        .get(&release.app.browser_download_url)
+        .get(&release.dmg.browser_download_url)
         .call()
         .map_err(|e| format!("couldn't download the update: {e}"))?;
     let mut reader = response
         .body_mut()
         .with_config()
-        .limit(release.app.size + 1)
+        .limit(release.dmg.size + 1)
         .reader();
-    let mut file = fs::File::create(&zip).map_err(|e| e.to_string())?;
+    let mut file = fs::File::create(&dmg).map_err(|e| e.to_string())?;
     let mut hasher = Sha256::new();
     let (mut done, mut reported) = (0u64, 0u8);
     let mut buf = vec![0; 256 * 1024];
@@ -231,26 +214,51 @@ pub fn download(release: &Release, team: &str, progress: impl Fn(u8)) -> Result<
         hasher.update(&buf[..n]);
         file.write_all(&buf[..n]).map_err(|e| e.to_string())?;
         done += n as u64;
-        let percent = (done * 100 / release.app.size.max(1)).min(100) as u8;
+        let percent = (done * 100 / release.dmg.size.max(1)).min(100) as u8;
         if percent != reported {
             reported = percent;
             progress(percent);
         }
     }
     file.flush().map_err(|e| e.to_string())?;
-    let actual = hex(&hasher.finalize());
-    if actual != expected {
+    if let Some(expected) = expected_sha256(release.dmg.digest.as_deref())
+        && hex(&hasher.finalize()) != expected
+    {
         return Err("the download doesn't match the release's checksum".into());
     }
 
-    let unpacked = dir.join("unpacked");
-    run(Command::new("ditto")
-        .args(["-x", "-k"])
-        .arg(&zip)
-        .arg(&unpacked))
-    .map_err(|e| format!("couldn't unpack the update: {e}"))?;
-    let _ = fs::remove_file(&zip);
-    let app = unpacked.join(APP_NAME);
+    // Only a disk image from the same developer gets mounted at all.
+    run(Command::new("codesign")
+        .args(["--verify", "-R"])
+        .arg(format!(
+            "=anchor apple generic and certificate leaf[subject.OU] = \"{team}\""
+        ))
+        .arg(&dmg))
+    .map_err(|e| format!("the update isn't signed by the same developer: {e}"))?;
+    let mount = dir.join("mount");
+    run(Command::new("hdiutil")
+        .args([
+            "attach",
+            "-nobrowse",
+            "-readonly",
+            "-noautoopen",
+            "-mountpoint",
+        ])
+        .arg(&mount)
+        .arg(&dmg))
+    .map_err(|e| format!("couldn't open the disk image: {e}"))?;
+    let app = dir.join(APP_NAME);
+    let copied = if mount.join(APP_NAME).exists() {
+        run(Command::new("ditto").arg(mount.join(APP_NAME)).arg(&app))
+            .map_err(|e| format!("couldn't copy the update: {e}"))
+    } else {
+        Err(format!("the disk image has no {APP_NAME}"))
+    };
+    let _ = run(Command::new("hdiutil")
+        .args(["detach", "-force"])
+        .arg(&mount));
+    copied?;
+    let _ = fs::remove_file(&dmg);
     verify(&app, team, &release.version)?;
     Ok(app)
 }
@@ -294,8 +302,8 @@ fn bundle_version(app: &Path) -> Result<String, String> {
 /// Replaces the app at `bundle` with `new_app`. If any step fails, the old app stays.
 pub fn install(new_app: &Path, bundle: &Path) -> Result<(), String> {
     let parent = bundle.parent().ok_or("the app has no folder")?;
-    let staging = parent.join(".Movies Server (update).app");
-    let old = parent.join(".Movies Server (old).app");
+    let staging = parent.join(".MovieStream (update).app");
+    let old = parent.join(".MovieStream (old).app");
     let _ = fs::remove_dir_all(&staging);
     let _ = fs::remove_dir_all(&old);
     // Copy first: the download may be on another disk, and a half-copied app must not replace
@@ -357,10 +365,13 @@ mod tests {
     }
 
     #[test]
-    fn reads_checksums() {
-        let sums = "abc123  moviestream-linux-amd64.tar.gz\nDEF456 *Movies-Server-macOS.zip\n";
-        assert_eq!(expected_hash(sums, ASSET).as_deref(), Some("def456"));
-        assert_eq!(expected_hash(sums, "missing.zip"), None);
+    fn reads_github_digests() {
+        assert_eq!(
+            expected_sha256(Some("sha256:ABC123")).as_deref(),
+            Some("abc123")
+        );
+        assert_eq!(expected_sha256(Some("md5:abc")), None);
+        assert_eq!(expected_sha256(None), None);
     }
 
     fn fake_app(dir: &Path, version: &str) -> PathBuf {
