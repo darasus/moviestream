@@ -2,7 +2,6 @@ import SwiftUI
 
 struct MovieDetailView: View {
     @EnvironmentObject private var model: AppModel
-    @EnvironmentObject private var progress: WatchProgressStore
     @State var movie: Movie
     @State private var playback: Playback?
 
@@ -11,11 +10,13 @@ struct MovieDetailView: View {
         let start: Double
     }
 
-    private var resumeAt: Double? { progress.position(for: movie.id) }
+    /// The list's copy has the latest progress (the player updates it there).
+    private var current: Movie { model.movie(movie.id) ?? movie }
+    private var resumeAt: Double? { current.resumePosition }
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            Thumbnail(url: model.api?.url(movie.thumbURL), title: "")
+            Artwork(primary: movie.backdropURL, fallback: movie.thumbURL, title: "")
                 .ignoresSafeArea()
             // Darken the bottom-left corner so the text stays readable on bright pictures.
             LinearGradient(stops: [.init(color: .clear, location: 0.3), .init(color: .black.opacity(0.95), location: 1)],
@@ -28,9 +29,26 @@ struct MovieDetailView: View {
                 Text(movie.title)
                     .font(.system(size: 76, weight: .bold))
                     .lineLimit(2)
-                Text(movie.details)
+                Text(movie.fullDetails)
                     .font(.title3)
                     .foregroundStyle(.white.opacity(0.75))
+                if let tagline = movie.tagline, !tagline.isEmpty {
+                    Text(tagline).font(.headline).italic()
+                }
+                if let overview = movie.overview, !overview.isEmpty {
+                    Text(overview)
+                        .font(.callout)
+                        .lineLimit(5)
+                        .frame(maxWidth: 1100, alignment: .leading)
+                }
+                if let fraction = current.watchedFraction, let left = current.timeLeft {
+                    HStack(spacing: 20) {
+                        ProgressBar(fraction: fraction).frame(width: 300)
+                        Text(left).font(.callout)
+                    }
+                } else if current.isWatched {
+                    Label("Watched", systemImage: "checkmark.circle.fill").font(.callout)
+                }
                 actions
             }
             .shadow(color: .black.opacity(0.5), radius: 8)
@@ -40,7 +58,7 @@ struct MovieDetailView: View {
         .fullScreenCover(item: $playback) { playback in
             if let api = model.api {
                 PlayerView(url: api.url(movie.streamURL), movie: movie, startAt: playback.start,
-                           progress: progress) { self.playback = nil }
+                           model: model) { self.playback = nil }
                     .ignoresSafeArea()
             }
         }
@@ -58,7 +76,7 @@ struct MovieDetailView: View {
                         Label("Resume from \(formatTimestamp(resumeAt))", systemImage: "play.fill")
                     }
                     Button {
-                        progress.clear(movie.id)
+                        model.clearProgress(movie.id)
                         playback = Playback(start: 0)
                     } label: {
                         Label("Start Over", systemImage: "arrow.counterclockwise")
@@ -68,6 +86,19 @@ struct MovieDetailView: View {
                         playback = Playback(start: 0)
                     } label: {
                         Label("Play", systemImage: "play.fill")
+                    }
+                }
+                if current.isWatched && resumeAt == nil {
+                    Button {
+                        model.clearProgress(movie.id)
+                    } label: {
+                        Label("Mark as Unwatched", systemImage: "eye.slash")
+                    }
+                } else {
+                    Button {
+                        model.markWatched(movie.id)
+                    } label: {
+                        Label("Mark as Watched", systemImage: "checkmark")
                     }
                 }
             }

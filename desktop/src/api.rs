@@ -9,35 +9,58 @@ pub struct Movie {
     #[serde(default)]
     pub year: Option<u32>,
     pub duration: f64,
-    pub size: u64,
-    pub status: Status,
-    pub progress: f64,
-    #[serde(default)]
-    pub error: Option<String>,
     #[serde(rename = "thumbURL")]
     pub thumb_url: String,
     #[serde(default)]
     pub file: String,
+    /// Unix seconds the file appeared.
     #[serde(default)]
-    pub format: Option<String>,
-    #[serde(default)]
-    pub plan: Option<String>,
-}
+    pub added: i64,
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Status {
-    Ready,
-    NeedsPrep,
-    Queued,
-    Preparing,
-    Failed,
+    // From TMDB, when the server found the movie.
+    #[serde(default)]
+    pub overview: Option<String>,
+    #[serde(default)]
+    pub tagline: Option<String>,
+    #[serde(default)]
+    pub genres: Vec<String>,
+    #[serde(default)]
+    pub rating: Option<f64>,
+    #[serde(default, rename = "posterURL")]
+    pub poster_url: Option<String>,
+    #[serde(default, rename = "backdropURL")]
+    pub backdrop_url: Option<String>,
+
+    // Where someone stopped watching, on any Apple TV.
+    #[serde(default)]
+    pub position: Option<f64>,
+    #[serde(default)]
+    pub watched: bool,
+    /// Unix seconds of the last playback.
+    #[serde(default, rename = "watchedAt")]
+    pub watched_at: Option<i64>,
 }
 
 impl Movie {
-    /// Whether Apple TV plays the original file without converting it.
-    pub fn plays_as_is(&self) -> bool {
-        self.plan.as_deref().unwrap_or("").is_empty()
+    /// Seconds into the movie where someone stopped, if they're partway through.
+    pub fn resume_at(&self) -> Option<f64> {
+        self.position.filter(|p| *p > 0.0)
+    }
+
+    /// How far through the movie someone is, from 0 to 1, if they're partway through.
+    pub fn watched_fraction(&self) -> Option<f32> {
+        let at = self.resume_at()?;
+        (self.duration > 0.0).then(|| (at / self.duration).clamp(0.0, 1.0) as f32)
+    }
+
+    /// The tall picture: TMDB's poster, or else a frame from the video.
+    pub fn poster(&self) -> &str {
+        self.poster_url.as_deref().unwrap_or(&self.thumb_url)
+    }
+
+    /// The wide picture: TMDB's backdrop, or else a frame from the video.
+    pub fn backdrop(&self) -> &str {
+        self.backdrop_url.as_deref().unwrap_or(&self.thumb_url)
     }
 }
 
@@ -67,11 +90,17 @@ pub fn rescan(port: u16) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-pub fn prepare(port: u16, id: &str) -> Result<(), String> {
-    ureq::post(url(port, &format!("/api/movies/{id}/prepare")))
-        .send_empty()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+/// Marks a movie as watched, or (with `false`) forgets that it was and where it stopped.
+pub fn set_watched(port: u16, id: &str, watched: bool) -> Result<(), String> {
+    let path = format!("/api/movies/{id}/progress");
+    let result = if watched {
+        ureq::put(url(port, &path))
+            .header("Content-Type", "application/json")
+            .send(r#"{"watched": true}"#)
+    } else {
+        ureq::delete(url(port, &path)).call()
+    };
+    result.map(|_| ()).map_err(|e| e.to_string())
 }
 
 pub fn bytes(port: u16, path: &str) -> Result<Vec<u8>, String> {

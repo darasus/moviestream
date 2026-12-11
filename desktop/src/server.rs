@@ -43,12 +43,14 @@ pub struct ServerProcess {
 impl ServerProcess {
     pub fn start(binary: &Path, folder: &Path, port: u16, log: &Log) -> Result<Self, String> {
         log.push(format!("Starting the server for {}", folder.display()));
-        let mut child = Command::new(binary)
+        let mut command = Command::new(binary);
+        command
             .arg("-port")
             .arg(port.to_string())
             .arg("-stop-with-stdin")
             .arg(folder)
-            .env("PATH", search_path())
+            .env("PATH", search_path());
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

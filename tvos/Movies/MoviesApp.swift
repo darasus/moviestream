@@ -3,7 +3,6 @@ import SwiftUI
 @main
 struct MoviesApp: App {
     @StateObject private var model = AppModel()
-    @StateObject private var progress = WatchProgressStore()
 
     init() {
         // Room for thumbnails, so the grid doesn't reload them all the time.
@@ -20,7 +19,6 @@ struct MoviesApp: App {
                 }
             }
             .environmentObject(model)
-            .environmentObject(progress)
         }
     }
 }

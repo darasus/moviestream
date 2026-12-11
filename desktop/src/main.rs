@@ -16,17 +16,15 @@ use std::{
     time::{Duration, Instant},
 };
 
-use api::{Movie, Status};
+use api::Movie;
 use gpui_kit::{
     component::{
-        ActiveTheme as _, ColorName, Disableable as _, Sizable as _, StyledExt as _, Theme,
+        ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, Theme, ThemeMode,
         WindowExt as _,
         button::{Button, ButtonVariants as _},
         h_flex,
         input::{Input, InputEvent, InputState},
         notification::Notification,
-        progress::Progress,
-        tag::Tag,
         v_flex,
     },
     prelude::FluentBuilder as _,
@@ -70,7 +68,8 @@ fn main() {
         .with_assets(gpui_kit::assets::Assets)
         .run(|cx: &mut App| {
             gpui_kit::init(cx);
-            Theme::sync_system_appearance(None, cx);
+            // Dark like the Apple TV app, whatever the Mac's appearance.
+            Theme::change(ThemeMode::Dark, None, cx);
 
             cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
             cx.on_action(|_: &Quit, cx| cx.quit());
@@ -208,7 +207,7 @@ impl MoviesServer {
             log,
             log_seen: 0,
             log_scroll: ScrollHandle::new(),
-            show_log: true,
+            show_log: false,
             movies: vec![],
             loaded: false,
             fetching: false,
@@ -367,9 +366,17 @@ impl MoviesServer {
         let wanted: Vec<String> = self
             .movies
             .iter()
-            .map(|m| m.thumb_url.clone())
+            .map(|m| m.poster().to_string())
+            .chain(self.movies.iter().map(|m| m.backdrop().to_string()))
             .filter(|url| !self.thumbs.contains_key(url))
             .collect();
+        let wanted: Vec<String> = {
+            let mut seen = std::collections::HashSet::new();
+            wanted
+                .into_iter()
+                .filter(|u| seen.insert(u.clone()))
+                .collect()
+        };
         if wanted.is_empty() {
             return;
         }
@@ -575,14 +582,18 @@ impl MoviesServer {
         Some(self.settings.folder.as_ref()?.join(&movie.file))
     }
 
-    fn convert(&mut self, id: String, cx: &mut Context<Self>) {
+    fn set_watched(&mut self, id: String, watched: bool, cx: &mut Context<Self>) {
         let port = self.settings.port;
         cx.spawn(async move |this, cx| {
-            let _ = cx
+            let result = cx
                 .background_executor()
-                .spawn(async move { api::prepare(port, &id) })
+                .spawn(async move { api::set_watched(port, &id, watched) })
                 .await;
-            this.update(cx, |this, cx| this.refresh(false, cx)).ok();
+            this.update(cx, |this, cx| match result {
+                Ok(()) => this.refresh(false, cx),
+                Err(e) => this.log.push(format!("Couldn't update the movie: {e}")),
+            })
+            .ok();
         })
         .detach();
     }
@@ -598,27 +609,10 @@ impl MoviesServer {
         let companions = files::companions(&path).len();
         let input = cx.new(|cx| InputState::new(window, cx).default_value(stem));
         let view = cx.entity().downgrade();
-        // A converted copy belongs to the old name, so renaming means converting again.
-        let reconvert = movie.status == Status::Ready && !movie.plays_as_is();
-        let note = match (companions, !reconvert) {
-            (0, true) => "The file keeps its extension.".to_string(),
-            (0, false) => {
-                "The file keeps its extension. It will need converting again afterwards.".into()
-            }
-            (n, as_is) => format!(
-                "{} with the same name {} renamed too.{}",
-                if n == 1 {
-                    "1 subtitle or poster file"
-                } else {
-                    "Its subtitle and poster files"
-                },
-                if n == 1 { "is" } else { "are" },
-                if as_is {
-                    ""
-                } else {
-                    " It will need converting again afterwards."
-                }
-            ),
+        let note = match companions {
+            0 => "The file keeps its extension.".to_string(),
+            1 => "1 subtitle or poster file with the same name is renamed too.".into(),
+            _ => "Its subtitle and poster files are renamed too.".into(),
         };
         let focus_once = std::cell::Cell::new(true);
         window.open_dialog(cx, move |dialog, window, cx| {
@@ -868,177 +862,306 @@ impl MoviesServer {
                 .render_empty(title, detail, None, cx)
                 .into_any_element();
         }
-
-        let query = self.search.read(cx).value().to_lowercase();
-        let visible: Vec<&Movie> = self
-            .movies
-            .iter()
-            .filter(|m| {
-                query.is_empty()
-                    || m.title.to_lowercase().contains(&query)
-                    || m.file.to_lowercase().contains(&query)
-            })
-            .collect();
-        let selected = self
+        if self.movies.is_empty() {
+            return self
+                .render_empty(
+                    "No movies yet",
+                    "Copy movie files into the folder; they show up here within half a minute.",
+                    None,
+                    cx,
+                )
+                .into_any_element();
+        }
+        if let Some(movie) = self
             .selected
             .as_ref()
             .and_then(|id| self.movies.iter().find(|m| &m.id == id))
-            .cloned();
+        {
+            return self.render_details(movie, window, cx).into_any_element();
+        }
 
-        h_flex()
+        let query = self.search.read(cx).value().to_lowercase();
+        let mut page = v_flex()
+            .id("browse")
             .flex_1()
             .min_h_0()
-            .items_stretch()
+            .overflow_y_scroll()
+            .px_8()
+            .py_6()
+            .gap_8()
             .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
+                h_flex()
+                    .gap_3()
+                    .child(div().w(px(280.)).child(Input::new(&self.search)))
                     .child(
-                        h_flex()
-                            .px_4()
-                            .py_2()
-                            .gap_3()
-                            .child(div().w(px(260.)).child(Input::new(&self.search).small()))
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(self.summary()),
-                            ),
-                    )
-                    .child(if self.movies.is_empty() {
-                        self.render_empty(
-                            "No movies yet",
-                            "Copy movie files into the folder; they show up here within half a minute.",
-                            None,
-                            cx,
-                        )
-                        .into_any_element()
-                    } else {
                         div()
-                            .id("movies")
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .px_2()
-                            .pb_2()
-                            .children(
-                                visible
-                                    .into_iter()
-                                    .map(|m| self.render_row(m, cx).into_any_element()),
-                            )
-                            .into_any_element()
-                    }),
-            )
-            .child(
-                v_flex()
-                    .w(px(340.))
-                    .flex_none()
-                    .border_l_1()
-                    .border_color(cx.theme().border)
-                    .child(match selected {
-                        Some(movie) => self.render_details(&movie, window, cx).into_any_element(),
-                        None => self
-                            .render_empty(
-                                "No movie selected",
-                                "Select a movie to see its details, convert it, rename it or remove it.",
-                                None,
-                                cx,
-                            )
-                            .into_any_element(),
-                    }),
-            )
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(match self.movies.len() {
+                                1 => "1 movie".to_string(),
+                                n => format!("{n} movies"),
+                            }),
+                    ),
+            );
+
+        if !query.is_empty() {
+            let found: Vec<&Movie> = self
+                .movies
+                .iter()
+                .filter(|m| {
+                    m.title.to_lowercase().contains(&query)
+                        || m.file.to_lowercase().contains(&query)
+                })
+                .collect();
+            page = page.child(if found.is_empty() {
+                self.render_empty("Nothing found", "No movie matches that search.", None, cx)
+                    .into_any_element()
+            } else {
+                self.section("Results", self.grid(found, cx).into_any_element())
+                    .into_any_element()
+            });
+            return page.into_any_element();
+        }
+
+        let mut continuing: Vec<&Movie> = self
+            .movies
+            .iter()
+            .filter(|m| m.resume_at().is_some())
+            .collect();
+        continuing.sort_by_key(|m| std::cmp::Reverse(m.watched_at.unwrap_or(0)));
+        if !continuing.is_empty() {
+            let row = self.shelf(
+                "continue",
+                continuing
+                    .into_iter()
+                    .map(|m| self.wide_card(m, cx).into_any_element())
+                    .collect(),
+            );
+            page = page.child(self.section("Continue Watching", row.into_any_element()));
+        }
+        if self.movies.len() > 8 {
+            let mut recent: Vec<&Movie> = self.movies.iter().collect();
+            recent.sort_by_key(|m| std::cmp::Reverse(m.added));
+            let row = self.shelf(
+                "recent",
+                recent
+                    .into_iter()
+                    .take(12)
+                    .map(|m| self.poster_card(m, "recent", cx).into_any_element())
+                    .collect(),
+            );
+            page = page.child(self.section("Recently Added", row.into_any_element()));
+        }
+        let all = self.grid(self.movies.iter().collect(), cx);
+        page.child(self.section("All Movies", all.into_any_element()))
             .into_any_element()
     }
 
-    fn summary(&self) -> String {
-        let total = self.movies.len();
-        let need = self
-            .movies
-            .iter()
-            .filter(|m| matches!(m.status, Status::NeedsPrep | Status::Failed))
-            .count();
-        let busy = self
-            .movies
-            .iter()
-            .filter(|m| matches!(m.status, Status::Preparing | Status::Queued))
-            .count();
-        let mut parts = vec![format!(
-            "{total} movie{}",
-            if total == 1 { "" } else { "s" }
-        )];
-        if need > 0 {
-            parts.push(format!("{need} need converting"));
-        }
-        if busy > 0 {
-            parts.push(format!("{busy} converting"));
-        }
-        parts.join(" · ")
+    fn section(&self, title: &str, content: AnyElement) -> Div {
+        v_flex()
+            .gap_3()
+            .child(div().text_xl().font_bold().child(title.to_string()))
+            .child(content)
     }
 
-    fn thumb(&self, movie: &Movie, w: f32, h: f32, cx: &App) -> Div {
-        let base = div()
+    /// A row that scrolls sideways, like the TV's.
+    fn shelf(&self, id: &'static str, cards: Vec<AnyElement>) -> Stateful<Div> {
+        h_flex()
+            .id(id)
+            .gap_6()
+            .items_start()
+            .overflow_x_scroll()
+            .pb_2()
+            .children(cards)
+    }
+
+    fn grid(&self, movies: Vec<&Movie>, cx: &mut Context<Self>) -> Div {
+        h_flex()
+            .flex_wrap()
+            .items_start()
+            .gap_x_6()
+            .gap_y_6()
+            .children(
+                movies
+                    .into_iter()
+                    .map(|m| self.poster_card(m, "all", cx).into_any_element()),
+            )
+    }
+
+    fn image(&self, url: &str) -> Option<Arc<Image>> {
+        match self.thumbs.get(url) {
+            Some(Thumb::Ready(image)) => Some(image.clone()),
+            _ => None,
+        }
+    }
+
+    /// A picture that fills `w`×`h`. Without TMDB's picture it's a frame from the video with
+    /// the title on it, as on the TV. Shows progress and a checkmark once watched.
+    fn artwork(&self, movie: &Movie, url: &str, w: f32, h: f32) -> Div {
+        let from_tmdb =
+            Some(url) == movie.poster_url.as_deref() || Some(url) == movie.backdrop_url.as_deref();
+        let image = self.image(url);
+        let titled = !from_tmdb || image.is_none();
+        div()
+            .relative()
             .w(px(w))
             .h(px(h))
             .flex_none()
-            .rounded_md()
+            .rounded_xl()
             .overflow_hidden()
-            .bg(cx.theme().muted);
-        match self.thumbs.get(&movie.thumb_url) {
-            Some(Thumb::Ready(image)) => {
-                base.child(img(image.clone()).size_full().object_fit(ObjectFit::Cover))
-            }
-            _ => base,
-        }
+            .bg(linear_gradient(
+                160.,
+                linear_color_stop(hsla(0.68, 0.45, 0.32, 1.), 0.),
+                linear_color_stop(black(), 1.),
+            ))
+            .when_some(image, |d, image| {
+                d.child(
+                    img(image)
+                        .absolute()
+                        .size_full()
+                        .object_fit(ObjectFit::Cover),
+                )
+            })
+            .when(titled, |d| {
+                d.child(div().absolute().size_full().bg(linear_gradient(
+                    180.,
+                    linear_color_stop(transparent_black(), 0.45),
+                    linear_color_stop(black().opacity(0.85), 1.),
+                )))
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .px_3()
+                        .pb(px(if movie.watched_fraction().is_some() {
+                            20.
+                        } else {
+                            12.
+                        }))
+                        .text_color(white())
+                        .font_semibold()
+                        .when(w >= 300., |d| d.text_lg())
+                        .line_clamp(3)
+                        .child(movie.title.clone()),
+                )
+            })
+            .when_some(movie.watched_fraction(), |d, fraction| {
+                d.child(
+                    div()
+                        .absolute()
+                        .left_3()
+                        .right_3()
+                        .bottom_2()
+                        .child(progress_bar(fraction)),
+                )
+            })
+            .when(movie.watched && movie.resume_at().is_none(), |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .top_2()
+                        .right_2()
+                        .size_7()
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(black().opacity(0.6))
+                        .text_color(white())
+                        .text_sm()
+                        .font_bold()
+                        .child("✓"),
+                )
+            })
     }
 
-    fn render_row(&self, movie: &Movie, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let is_selected = self.selected.as_deref() == Some(movie.id.as_str());
-        let id = movie.id.clone();
-        h_flex()
-            .id(SharedString::from(movie.id.clone()))
-            .gap_3()
-            .px_2()
-            .py_1p5()
-            .rounded_lg()
+    fn open(
+        &self,
+        id: &str,
+        cx: &mut Context<Self>,
+    ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+        let id = id.to_string();
+        cx.listener(move |this, _, _, cx| {
+            this.selected = Some(id.clone());
+            cx.notify();
+        })
+    }
+
+    fn poster_card(&self, movie: &Movie, list: &str, cx: &mut Context<Self>) -> impl IntoElement {
+        let muted = cx.theme().muted_foreground;
+        let subtitle = match movie.resume_at() {
+            Some(_) => watch_state(movie),
+            None => year_and_length(movie),
+        };
+        v_flex()
+            .id(SharedString::from(format!("{list}-{}", movie.id)))
+            .w(px(POSTER_W))
+            .flex_none()
+            .gap_1p5()
             .cursor_pointer()
-            .when(is_selected, |row| row.bg(theme.list_active))
-            .when(!is_selected, |row| {
-                row.hover(|row| row.bg(theme.list_hover))
-            })
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.selected = Some(id.clone());
-                cx.notify();
-            }))
-            .child(self.thumb(movie, 96., 54., cx))
+            .on_click(self.open(&movie.id, cx))
+            .child(
+                div()
+                    .rounded_xl()
+                    .border_2()
+                    .border_color(transparent_black())
+                    .hover(|d| d.border_color(white().opacity(0.9)))
+                    .child(self.artwork(movie, movie.poster(), POSTER_W - 4., POSTER_H)),
+            )
             .child(
                 v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_0p5()
-                    .child(div().font_medium().truncate().child(title_with_year(movie)))
+                    .px_0p5()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_medium()
+                            .truncate()
+                            .child(movie.title.clone()),
+                    )
+                    .child(div().text_xs().text_color(muted).truncate().child(subtitle)),
+            )
+    }
+
+    fn wide_card(&self, movie: &Movie, cx: &mut Context<Self>) -> impl IntoElement {
+        let muted = cx.theme().muted_foreground;
+        v_flex()
+            .id(SharedString::from(format!("continue-{}", movie.id)))
+            .w(px(WIDE_W))
+            .flex_none()
+            .gap_1p5()
+            .cursor_pointer()
+            .on_click(self.open(&movie.id, cx))
+            .child(
+                div()
+                    .rounded_xl()
+                    .border_2()
+                    .border_color(transparent_black())
+                    .hover(|d| d.border_color(white().opacity(0.9)))
+                    .child(self.artwork(movie, movie.backdrop(), WIDE_W - 4., WIDE_H)),
+            )
+            .child(
+                v_flex()
+                    .px_0p5()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_medium()
+                            .truncate()
+                            .child(movie.title.clone()),
+                    )
                     .child(
                         div()
                             .text_xs()
-                            .text_color(theme.muted_foreground)
+                            .text_color(muted)
                             .truncate()
-                            .child(
-                                [
-                                    movie.format.clone().unwrap_or_default(),
-                                    format_duration(movie.duration),
-                                    format_size(movie.size),
-                                ]
-                                .into_iter()
-                                .filter(|s| !s.is_empty())
-                                .collect::<Vec<_>>()
-                                .join(" · "),
-                            ),
+                            .child(watch_state(movie)),
                     ),
             )
-            .child(status_tag(movie))
     }
 
+    /// The whole window for one movie, like the TV's detail screen.
     fn render_details(
         &self,
         movie: &Movie,
@@ -1046,136 +1169,138 @@ impl MoviesServer {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let theme = cx.theme();
-        let muted = theme.muted_foreground;
+        let background = theme.background;
+        let soft = white().opacity(0.75);
         let path = self.movie_path(movie);
-        let companions = path.as_deref().map(files::companions).unwrap_or_default();
-        let apple_tv = match movie.status {
-            Status::Ready if movie.plays_as_is() => "Plays on Apple TV as is.".to_string(),
-            Status::Ready => "Converted. Plays on Apple TV right away.".into(),
-            Status::NeedsPrep => format!(
-                "Needs converting before Apple TV can play it ({}). \
-                 It starts by itself once the file has stopped changing for a minute.",
-                movie.plan.clone().unwrap_or_default()
-            ),
-            Status::Queued => "Waiting for another conversion to finish.".into(),
-            Status::Preparing => format!("Converting… {}%", (movie.progress * 100.0) as u32),
-            Status::Failed => "Converting failed.".into(),
-        };
+        let details = [
+            year_and_length(movie),
+            movie
+                .genres
+                .iter()
+                .take(3)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", "),
+            movie
+                .rating
+                .map(|r| format!("★ {r:.1}"))
+                .unwrap_or_default(),
+        ]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
+        let watched = movie.watched && movie.resume_at().is_none();
 
-        let field = |label: &str, value: String| {
-            v_flex()
-                .gap_0p5()
-                .child(div().text_xs().text_color(muted).child(label.to_string()))
-                .child(div().text_sm().child(value))
-        };
-
-        let info = v_flex()
-            .id("details")
+        div()
+            .relative()
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
-            .p_4()
-            .gap_4()
-            .child(self.thumb(movie, 308., 173., cx))
+            .overflow_hidden()
+            .bg(background)
+            .when_some(self.image(movie.backdrop()), |d, image| {
+                d.child(img(image).absolute().size_full().object_fit(ObjectFit::Cover))
+            })
+            // Darker toward the bottom and the left, where the text is.
+            .child(div().absolute().size_full().bg(linear_gradient(
+                180.,
+                linear_color_stop(transparent_black(), 0.25),
+                linear_color_stop(background, 1.),
+            )))
+            .child(div().absolute().size_full().bg(linear_gradient(
+                90.,
+                linear_color_stop(background.opacity(0.85), 0.),
+                linear_color_stop(transparent_black(), 0.65),
+            )))
             .child(
-                v_flex()
-                    .gap_1()
-                    .child(div().text_xl().font_semibold().child(movie.title.clone()))
-                    .child(
-                        div().text_sm().text_color(muted).child(
-                            [
-                                movie.year.map(|y| y.to_string()).unwrap_or_default(),
-                                format_duration(movie.duration),
-                                format_size(movie.size),
-                            ]
-                            .into_iter()
-                            .filter(|s| !s.is_empty())
-                            .collect::<Vec<_>>()
-                            .join(" · "),
-                        ),
-                    ),
+                div().absolute().top_4().left_6().child(
+                    Button::new("back")
+                        .label("‹ All Movies")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.selected = None;
+                            cx.notify();
+                        })),
+                ),
             )
             .child(
                 v_flex()
-                    .gap_2()
-                    .child(field("Apple TV", apple_tv))
-                    .when(movie.status == Status::Preparing, |col| {
-                        col.child(Progress::new("progress").value((movie.progress * 100.0) as f32))
+                    .absolute()
+                    .left_0()
+                    .bottom_0()
+                    .px_10()
+                    .pb_8()
+                    .max_w(px(720.))
+                    .gap_3()
+                    .text_color(white())
+                    .child(
+                        div()
+                            .text_3xl()
+                            .font_bold()
+                            .line_clamp(2)
+                            .child(movie.title.clone()),
+                    )
+                    .when(!details.is_empty(), |col| {
+                        col.child(div().text_color(soft).child(details))
                     })
-                    .when_some(movie.error.clone(), |col, error| {
-                        col.child(div().text_xs().text_color(theme.danger).child(error))
-                    }),
-            )
-            .child(field("File", movie.file.clone()))
-            .when_some(movie.format.clone(), |col, format| {
-                col.child(field("Format", format))
-            })
-            .when(!companions.is_empty(), |col| {
-                col.child(field(
-                    "Goes with it",
-                    companions
-                        .iter()
-                        .filter_map(|p| p.file_name())
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .collect::<Vec<_>>()
-                        .join("\n"),
-                ))
-            });
-        // The actions stay put at the bottom while the details scroll.
-        v_flex().flex_1().min_h_0().child(info).child(
-            div()
-                .p_4()
-                .border_t_1()
-                .border_color(cx.theme().border)
-                .child(self.render_actions(movie, cx)),
-        )
-    }
-
-    fn render_actions(&self, movie: &Movie, cx: &mut Context<Self>) -> impl IntoElement {
-        let can_convert = matches!(movie.status, Status::NeedsPrep | Status::Failed);
-        let path = self.movie_path(movie);
-        v_flex()
-            .gap_2()
-            .when(can_convert, |col| {
-                let id = movie.id.clone();
-                col.child(
-                    Button::new("convert")
-                        .primary()
-                        .label(if movie.status == Status::Failed {
-                            "Try Converting Again"
-                        } else {
-                            "Convert Now"
-                        })
-                        .on_click(cx.listener(move |this, _, _, cx| this.convert(id.clone(), cx))),
-                )
-            })
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(Button::new("rename").flex_1().label("Rename…").on_click({
-                        let movie = movie.clone();
-                        cx.listener(move |this, _, window, cx| this.open_rename(&movie, window, cx))
-                    }))
+                    .when_some(movie.tagline.clone().filter(|t| !t.is_empty()), |col, t| {
+                        col.child(div().italic().text_color(soft).child(t))
+                    })
+                    .when_some(movie.overview.clone().filter(|o| !o.is_empty()), |col, o| {
+                        col.child(div().text_sm().line_clamp(5).child(o))
+                    })
+                    .map(|col| match movie.watched_fraction() {
+                        Some(fraction) => col.child(
+                            h_flex()
+                                .gap_3()
+                                .child(div().w(px(220.)).child(progress_bar(fraction)))
+                                .child(div().text_sm().text_color(soft).child(watch_state(movie))),
+                        ),
+                        None if watched => col.child(
+                            div().text_sm().text_color(soft).child("✓ Watched"),
+                        ),
+                        None => col,
+                    })
                     .child(
-                        Button::new("reveal")
-                            .flex_1()
-                            .label("Show in Finder")
-                            .on_click(move |_, _, cx| {
-                                if let Some(path) = &path {
-                                    cx.reveal_path(path);
-                                }
-                            }),
-                    ),
-            )
-            .child(
-                Button::new("trash")
-                    .danger()
-                    .label("Move to Trash…")
-                    .on_click({
-                        let movie = movie.clone();
-                        cx.listener(move |this, _, window, cx| {
-                            this.confirm_trash(&movie, window, cx)
-                        })
+                        h_flex()
+                            .pt_2()
+                            .gap_2()
+                            .child({
+                                let id = movie.id.clone();
+                                Button::new("watched")
+                                    .primary()
+                                    .label(if watched {
+                                        "Mark as Unwatched"
+                                    } else {
+                                        "Mark as Watched"
+                                    })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.set_watched(id.clone(), !watched, cx)
+                                    }))
+                            })
+                            .child(Button::new("rename").label("Rename…").on_click({
+                                let movie = movie.clone();
+                                cx.listener(move |this, _, window, cx| {
+                                    this.open_rename(&movie, window, cx)
+                                })
+                            }))
+                            .child(Button::new("reveal").label("Show in Finder").on_click(
+                                move |_, _, cx| {
+                                    if let Some(path) = &path {
+                                        cx.reveal_path(path);
+                                    }
+                                },
+                            ))
+                            .child(Button::new("trash").danger().label("Move to Trash…").on_click({
+                                let movie = movie.clone();
+                                cx.listener(move |this, _, window, cx| {
+                                    this.confirm_trash(&movie, window, cx)
+                                })
+                            })),
+                    )
+                    .when(movie.overview.is_some(), |col| {
+                        col.child(div().text_xs().text_color(white().opacity(0.5)).child(
+                            "This product uses the TMDB API but is not endorsed or certified by TMDB.",
+                        ))
                     }),
             )
     }
@@ -1239,25 +1364,47 @@ impl Render for MoviesServer {
     }
 }
 
-/// A tinted label with bright text: the theme's solid status colors put pale text on a
-/// bright fill, which is hard to read.
-fn status_tag(movie: &Movie) -> Tag {
-    match movie.status {
-        Status::Ready if movie.plays_as_is() => Tag::color(ColorName::Green).child("Plays as is"),
-        Status::Ready => Tag::color(ColorName::Green).child("Converted"),
-        Status::NeedsPrep => Tag::color(ColorName::Amber).child("Needs converting"),
-        Status::Queued => Tag::color(ColorName::Gray).child("Waiting"),
-        Status::Preparing => Tag::color(ColorName::Sky)
-            .child(format!("Converting {}%", (movie.progress * 100.0) as u32)),
-        Status::Failed => Tag::color(ColorName::Red).child("Failed"),
+const POSTER_W: f32 = 164.;
+const POSTER_H: f32 = 240.;
+const WIDE_W: f32 = 324.;
+const WIDE_H: f32 = 180.;
+
+/// A thin white bar, as on the TV.
+fn progress_bar(fraction: f32) -> Div {
+    div()
+        .h_1()
+        .w_full()
+        .rounded_full()
+        .bg(white().opacity(0.3))
+        .child(
+            div()
+                .h_full()
+                .w(relative(fraction.max(0.02)))
+                .rounded_full()
+                .bg(white()),
+        )
+}
+
+/// "Watched", "1 h 12 min left", or nothing.
+fn watch_state(movie: &Movie) -> String {
+    match movie.resume_at() {
+        Some(at) if movie.duration > at => format!("{} left", format_duration(movie.duration - at)),
+        Some(_) => String::new(),
+        None if movie.watched => "Watched".into(),
+        None => String::new(),
     }
 }
 
-fn title_with_year(movie: &Movie) -> String {
-    match movie.year {
-        Some(year) => format!("{} ({year})", movie.title),
-        None => movie.title.clone(),
-    }
+/// "1999 · 2 h 16 min"
+fn year_and_length(movie: &Movie) -> String {
+    [
+        movie.year.map(|y| y.to_string()).unwrap_or_default(),
+        format_duration(movie.duration),
+    ]
+    .into_iter()
+    .filter(|s| !s.is_empty())
+    .collect::<Vec<_>>()
+    .join(" · ")
 }
 
 fn format_duration(seconds: f64) -> String {
@@ -1266,15 +1413,6 @@ fn format_duration(seconds: f64) -> String {
         0 => String::new(),
         m if m < 60 => format!("{m} min"),
         m => format!("{} h {} min", m / 60, m % 60),
-    }
-}
-
-fn format_size(bytes: u64) -> String {
-    let gb = bytes as f64 / 1e9;
-    if gb >= 1.0 {
-        format!("{gb:.1} GB")
-    } else {
-        format!("{:.0} MB", bytes as f64 / 1e6)
     }
 }
 

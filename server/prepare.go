@@ -37,7 +37,7 @@ func (l *Library) Prepare(id string) (MovieView, error) {
 		l.queue = q
 		l.signal()
 	}
-	return m.view(), nil
+	return l.view(m), nil
 }
 
 // PrepareWorker converts queued movies one at a time.

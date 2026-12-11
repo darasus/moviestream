@@ -27,7 +27,8 @@ func main() {
 	log.SetFlags(log.Ltime)
 
 	port := flag.Int("port", 8765, "port to listen on")
-	cache := flag.String("cache", defaultCacheDir(), "folder for converted copies and thumbnails")
+	cache := flag.String("cache", defaultCacheDir(), "folder for converted copies, thumbnails and TMDB pictures")
+	data := flag.String("data", defaultDataDir(), "folder for watch progress")
 	name := flag.String("name", defaultName(), "server name shown on the TV")
 	prepareAll := flag.Bool("prepare-all", true,
 		"convert every file Apple TV can't play as is, in the background, once it has stopped changing for a minute; "+
@@ -56,15 +57,22 @@ func main() {
 			log.Fatalf("%s not found. Install it with: brew install ffmpeg", tool)
 		}
 	}
-	if err := os.MkdirAll(*cache, 0o755); err != nil {
-		log.Fatal(err)
+	for _, dir := range []string{*cache, *data} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			log.Fatal(err)
+		}
 	}
 
-	lib := NewLibrary(root, *cache, *prepareAll)
+	tmdb := NewTMDB(tmdbToken(), *cache)
+	if !tmdb.Enabled() {
+		log.Printf("No TMDB key in this build: movies keep the titles in their file names, with no covers or descriptions")
+	}
+	lib := NewLibrary(root, *cache, *data, *prepareAll, tmdb)
 	log.Printf("Scanning %s …", root)
 	lib.Scan()
 	go lib.RescanEvery(30 * time.Second)
 	go lib.PrepareWorker()
+	go lib.MetaWorker()
 
 	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", *port))
 	if err != nil {
@@ -104,6 +112,14 @@ func main() {
 
 func defaultCacheDir() string {
 	d, err := os.UserCacheDir()
+	if err != nil {
+		d = os.TempDir()
+	}
+	return filepath.Join(d, "moviestream")
+}
+
+func defaultDataDir() string {
+	d, err := os.UserConfigDir() // ~/Library/Application Support on a Mac
 	if err != nil {
 		d = os.TempDir()
 	}
@@ -155,4 +171,21 @@ func localIPv4s() []string {
 		}
 	}
 	return ips
+}
+
+// builtInTMDBToken is MovieStream's own TMDB key, set when a release is built:
+//
+//	go build -ldflags "-X main.builtInTMDBToken=$TMDB_TOKEN"
+//
+// so every copy looks movies up without asking anyone for a key.
+var builtInTMDBToken string
+
+// tmdbToken is the TMDB_TOKEN environment variable when it's set (to try another key, or for
+// builds without one), otherwise the built-in key. It's never a flag, so it doesn't show in
+// the process list.
+func tmdbToken() string {
+	if token := strings.TrimSpace(os.Getenv("TMDB_TOKEN")); token != "" {
+		return token
+	}
+	return builtInTMDBToken
 }

@@ -44,6 +44,44 @@ func newHandler(lib *Library, name string) http.Handler {
 		writeJSON(w, http.StatusOK, m)
 	})
 
+	// Watch progress: the players report where they are every few seconds.
+	mux.HandleFunc("PUT /api/movies/{id}/progress", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Position float64 `json:"position"`
+			Duration float64 `json:"duration"`
+			Watched  bool    `json:"watched"` // played to the end, or "Mark as Watched"
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "expected {position, duration}"})
+			return
+		}
+		var m MovieView
+		var err error
+		if body.Watched {
+			m, err = lib.SetWatched(r.PathValue("id"))
+		} else {
+			m, err = lib.SetProgress(r.PathValue("id"), body.Position, body.Duration)
+		}
+		writeMovie(w, m, err)
+	})
+	// "Start Over" and "Mark as Unwatched".
+	mux.HandleFunc("DELETE /api/movies/{id}/progress", func(w http.ResponseWriter, r *http.Request) {
+		m, err := lib.ClearProgress(r.PathValue("id"))
+		writeMovie(w, m, err)
+	})
+
+	for _, kind := range []string{"poster", "backdrop"} {
+		mux.HandleFunc("GET /"+kind+"/{id}", func(w http.ResponseWriter, r *http.Request) {
+			path, err := lib.Picture(r.PathValue("id"), kind)
+			if err != nil {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Cache-Control", "max-age=604800") // the URL changes with the picture
+			http.ServeFile(w, r, path)
+		})
+	}
+
 	var playLog playLogger
 	mux.HandleFunc("GET /stream/{id}", func(w http.ResponseWriter, r *http.Request) {
 		path, m, err := lib.StreamFile(r.PathValue("id"))
@@ -96,6 +134,17 @@ func newHandler(lib *Library, name string) http.Handler {
 	return mux
 }
 
+func writeMovie(w http.ResponseWriter, m MovieView, err error) {
+	switch {
+	case errors.Is(err, errNotFound):
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such movie"})
+	case err != nil:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+	default:
+		writeJSON(w, http.StatusOK, m)
+	}
+}
+
 func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
@@ -137,9 +186,14 @@ var indexPage = template.Must(template.New("index").Parse(`<!DOCTYPE html>
   :root { color-scheme: dark; font-family: -apple-system, system-ui, sans-serif; }
   body { margin: 0; padding: 24px; background: #111; color: #eee; }
   h1 { font-size: 22px; font-weight: 600; margin: 0 0 20px; }
-  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; }
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 20px; }
   .card { cursor: pointer; }
-  .card img { width: 100%; aspect-ratio: 16/9; object-fit: cover; border-radius: 8px; background: #222; display: block; }
+  .pic { position: relative; }
+  .card img { width: 100%; aspect-ratio: 2/3; object-fit: cover; border-radius: 8px; background: #222; display: block; }
+  .bar { position: absolute; left: 8px; right: 8px; bottom: 8px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.3); }
+  .bar div { height: 100%; border-radius: 2px; background: #fff; }
+  .check { position: absolute; top: 6px; right: 6px; background: rgba(0,0,0,.6); border-radius: 50%; width: 26px; height: 26px; text-align: center; line-height: 26px; font-size: 14px; }
+  .credit { color: #777; font-size: 11px; margin-top: 32px; }
   .title { margin-top: 8px; font-size: 14px; }
   .sub { color: #999; font-size: 12px; margin-top: 2px; }
   #player { position: fixed; inset: 0; background: #000; display: none; flex-direction: column; }
@@ -150,13 +204,14 @@ var indexPage = template.Must(template.New("index").Parse(`<!DOCTYPE html>
 <body>
 <h1>{{.Name}}</h1>
 <div id="grid"></div>
+<div class="credit" id="credit" hidden>Movie details and pictures from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.</div>
 <div id="player"><button onclick="closePlayer()">Close</button><video controls playsinline></video></div>
 <script>
 const grid = document.getElementById('grid');
 const player = document.getElementById('player');
 const video = player.querySelector('video');
 const fmt = s => { const m = Math.round(s / 60); return m >= 60 ? Math.floor(m / 60) + ' h ' + (m % 60) + ' min' : m + ' min'; };
-const label = m => m.status === 'ready' ? fmt(m.duration)
+const label = m => m.status === 'ready' ? (m.position ? fmt(m.duration - m.position) + ' left' : fmt(m.duration))
   : m.status === 'preparing' ? 'Preparing… ' + Math.round(m.progress * 100) + '%'
   : m.status === 'queued' ? 'Waiting to prepare'
   : m.status === 'failed' ? 'Can’t play: ' + (m.error || 'error')
@@ -168,25 +223,44 @@ async function load() {
   for (const m of movies) {
     const el = document.createElement('div');
     el.className = 'card';
-    el.innerHTML = '<img loading="lazy"><div class="title"></div><div class="sub"></div>';
-    el.querySelector('img').src = m.thumbURL;
+    el.innerHTML = '<div class="pic"><img loading="lazy"></div><div class="title"></div><div class="sub"></div>';
+    el.querySelector('img').src = m.posterURL || m.thumbURL;
+    if (m.position && m.duration) {
+      el.querySelector('.pic').insertAdjacentHTML('beforeend', '<div class="bar"><div></div></div>');
+      el.querySelector('.bar div').style.width = Math.min(100, 100 * m.position / m.duration) + '%';
+    } else if (m.watched) {
+      el.querySelector('.pic').insertAdjacentHTML('beforeend', '<div class="check">✓</div>');
+    }
     el.querySelector('.title').textContent = m.title + (m.year ? ' (' + m.year + ')' : '');
     el.querySelector('.sub').textContent = label(m);
     el.onclick = () => open(m);
     grid.appendChild(el);
   }
+  document.getElementById('credit').hidden = !movies.some(m => m.tmdbID);
   if (movies.some(m => m.status === 'preparing' || m.status === 'queued')) setTimeout(load, 2000);
 }
+// Report where playback is, so the TV (and this page) can pick up from there.
+let playing = null, lastSaved = 0;
+function save(watched) {
+  if (!playing || !isFinite(video.duration)) return;
+  lastSaved = Date.now();
+  fetch('/api/movies/' + playing.id + '/progress', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ position: video.currentTime, duration: video.duration, watched: !!watched }) });
+}
+video.addEventListener('timeupdate', () => { if (Date.now() - lastSaved > 10000) save(); });
+video.addEventListener('pause', () => save());
+video.addEventListener('ended', () => save(true));
 async function open(m) {
   if (m.status !== 'ready') {
     await fetch('/api/movies/' + m.id + '/prepare', { method: 'POST' });
     return load();
   }
-  video.src = m.streamURL;
+  playing = m;
+  video.src = m.streamURL + (m.position ? '#t=' + Math.floor(m.position) : '');
   player.style.display = 'flex';
   video.play();
 }
-function closePlayer() { video.pause(); video.removeAttribute('src'); video.load(); player.style.display = 'none'; }
+function closePlayer() { save(); playing = null; video.pause(); video.removeAttribute('src'); video.load(); player.style.display = 'none'; load(); }
 load();
 </script>
 </body>

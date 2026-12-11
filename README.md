@@ -25,8 +25,8 @@ Three parts:
     - DTS and TrueHD audio become Dolby Digital Plus, keeping surround sound.
     - Old video formats like Xvid become H.264, using the Mac's hardware encoder.
   - Text subtitles, both embedded and `.srt`/`.ass` files next to the movie, become subtitle tracks you can pick in the player.
-- **Thumbnails:** taken from a frame of the video. If there's a `Movie.jpg`, `Movie-poster.jpg`, or `poster.jpg` in a folder with one movie, that's used instead.
-- **Resume:** the Apple TV remembers where you stopped. Movies show up in "Continue Watching", with "Resume" and "Start Over" buttons.
+- **Covers and details:** the server looks each movie up on [TMDB](https://www.themoviedb.org) by the title and year in its file name, and keeps its poster, backdrop, real title, description, genres and rating. Each movie is looked up once; ones TMDB doesn't know keep the file name's title and a frame from the video. A `Movie.jpg`, `Movie-poster.jpg`, or `poster.jpg` in a folder with one movie is used as its poster instead.
+- **Watch progress:** the server keeps where you stopped in each movie, so every Apple TV, the browser page and the Mac app show the same thing: a progress bar on the poster, "Continue Watching", "Resume" and "Start Over", and a checkmark once a movie is watched (past 95%, or with "Mark as Watched").
 - **Browsers:** the server also has a simple web page, so phones and laptops can watch too.
 
 ## Run the server
@@ -46,7 +46,9 @@ Options:
 - `-port 8765`
 - `-name "Living Room Mac"`: the name shown on the TV.
 - `-prepare-all=false`: convert a file only the first time it's opened. By default every file the TV can't play as is gets converted in the background, once it has stopped changing for a minute (so a movie still being copied or downloaded waits). The original is never touched: the converted copy goes in the cache folder and takes about as much space again.
-- `-cache <folder>`: where converted copies and thumbnails go. The default is `~/Library/Caches/moviestream`.
+- `-cache <folder>`: where converted copies, thumbnails and TMDB pictures go. The default is `~/Library/Caches/moviestream`.
+- `-data <folder>`: where watch progress is kept. The default is `~/Library/Application Support/moviestream`.
+- The `TMDB_TOKEN` environment variable replaces the built-in TMDB key, for builds made without one.
 
 The first time it runs, macOS asks whether `moviestream` may accept incoming connections. Click **Allow**. The Mac has to be awake for the TV to stream.
 
@@ -55,13 +57,13 @@ The first time it runs, macOS asks whether `moviestream` may accept incoming con
 Instead of running the server in a terminal, you can use **MovieStream**, a Mac app with the server built in.
 
 - **Sharing:** pick your movies folder once, and it starts sharing whenever the app is open. The toolbar shows the address other devices can use. "Stop Sharing" takes the library off the network.
-- **Library:** every movie with its thumbnail, format, length and size, and whether Apple TV plays it as is, needs converting, or is converting right now (with progress). Search filters the list.
-- **Per movie:**
-  - **Convert Now:** convert it right away, without waiting its turn or for the file to settle.
+- **Library:** looks like the Apple TV app: Continue Watching with how much is left, Recently Added, and every movie as a poster, with a progress bar or a checkmark once it's watched. Search finds movies by title or file name. Converting happens by itself in the background, so the app doesn't show it.
+- **Per movie:** click a poster for its backdrop, details and description, as on the TV, and:
+  - **Mark as Watched / Unwatched,** for every Apple TV at once.
   - **Rename:** renames the file along with its subtitle and poster files.
   - **Show in Finder.**
   - **Move to Trash:** takes its subtitle and poster files too, so nothing is left behind, and you can put them back.
-- **Server log:** at the bottom of the window.
+- **Server log:** "Show" at the bottom of the window.
 - **Updates:** the app checks [Releases](https://github.com/darasus/moviestream/releases) when it starts and every six hours, downloads a new version in the background, and installs it when you quit, or right away with the **Restart to Update** button that appears in the toolbar. Turn the scheduled checks off with MovieStream → Check for Updates Automatically; Check for Updates… always works.
 
 Quitting the app stops the server. So does the app crashing or being force-quit: the server watches for that and shuts down too.
@@ -135,6 +137,14 @@ Release downloads don't need a GitHub login and don't expire.
 ```
 
 Without these secrets the release still publishes the DMG, and its notes say the TV app wasn't uploaded.
+
+**TMDB**, once: [create a free API key](https://www.themoviedb.org/settings/api) and store its API Read Access Token as the `TMDB_TOKEN` secret. This asks for it without showing it:
+
+```bash
+gh secret set TMDB_TOKEN -R darasus/moviestream
+```
+
+Every release builds it into the server, so all copies of MovieStream show covers and descriptions without anyone entering a key. Like any key inside an app, someone determined can dig it out; TMDB keys only read public movie data, and you can replace it on TMDB's site if it's ever abused. Without the secret a release works but shows file names and video frames. Local builds take it the same way: `TMDB_TOKEN=… ./bundle.sh`.
 
 To sign a local build like a release, pass the identity from your keychain: `SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./bundle.sh`.
 

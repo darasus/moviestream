@@ -6,6 +6,9 @@
 # SIGN_IDENTITY picks the signature: unset or "-" signs ad hoc (runs on this Mac, can't
 # update itself); a "Developer ID Application: …" identity from the keychain signs it for
 # distribution, with the hardened runtime and a secure timestamp that notarization needs.
+#
+# TMDB_TOKEN, when set, is built into the server as MovieStream's TMDB key, for covers,
+# titles and descriptions. Releases get it from the repository's TMDB_TOKEN secret.
 set -eu
 cd "$(dirname "$0")"
 out="${1:-dist}"
@@ -16,7 +19,8 @@ version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
 identity="${SIGN_IDENTITY:--}"
 
 cargo build --release
-(cd ../server && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "../desktop/target/release/moviestream" .)
+(cd ../server && CGO_ENABLED=0 go build -trimpath \
+  -ldflags="-s -w -X main.builtInTMDBToken=${TMDB_TOKEN:-}" -o "../desktop/target/release/moviestream" .)
 
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"

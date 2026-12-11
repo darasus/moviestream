@@ -39,6 +39,7 @@ final class AppModel: ObservableObject {
         do {
             movies = try await api.movies()
             loadError = nil
+            await moveLocalProgressToServer(api)
         } catch is CancellationError {
         } catch {
             loadError = "Can't reach “\(api.server.name)”. Is the server running on your computer?"
@@ -50,56 +51,62 @@ final class AppModel: ObservableObject {
             movies[i] = movie
         }
     }
-}
 
-/// Where you stopped watching each movie, kept on the Apple TV.
-@MainActor
-final class WatchProgressStore: ObservableObject {
-    struct Entry: Codable {
-        var position: Double
-        var duration: Double
-        var updated: Date
+    func movie(_ id: String) -> Movie? { movies.first { $0.id == id } }
+
+    // MARK: Watch progress, kept on the server
+
+    /// Where playback is, reported every few seconds by the player. The list updates right
+    /// away; the server follows.
+    func recordProgress(_ id: String, position: Double, duration: Double) {
+        guard let api, position.isFinite, duration.isFinite, duration > 0, position >= 15 else { return }
+        if position / duration >= 0.95 {
+            // The credits: count it as watched, once.
+            if let movie = movie(id), !(movie.isWatched && movie.resumePosition == nil) { markWatched(id) }
+            return
+        }
+        change(id) { $0.position = position; $0.watchedAt = Date.now.timeIntervalSince1970 }
+        Task { _ = try? await api.saveProgress(id, position: position, duration: duration) }
     }
 
-    @Published private(set) var entries: [String: Entry] = [:]
-    private let key = "watchProgress"
-
-    init() {
-        if let data = UserDefaults.standard.data(forKey: key),
-           let saved = try? JSONDecoder().decode([String: Entry].self, from: data) {
-            entries = saved
+    func markWatched(_ id: String) {
+        guard let api, let movie = movie(id) else { return }
+        change(id) { $0.position = nil; $0.watched = true; $0.watchedAt = Date.now.timeIntervalSince1970 }
+        Task {
+            if let updated = try? await api.saveProgress(id, position: 0, duration: movie.duration, watched: true) {
+                update(updated)
+            }
         }
     }
 
-    func position(for id: String) -> Double? { entries[id]?.position }
-
-    func fraction(for id: String) -> Double? {
-        guard let e = entries[id], e.duration > 0 else { return nil }
-        return e.position / e.duration
-    }
-
-    /// Movie ids, most recently watched first.
-    var recentIDs: [String] {
-        entries.sorted { $0.value.updated > $1.value.updated }.map(\.key)
-    }
-
-    func record(id: String, position: Double, duration: Double) {
-        guard position.isFinite, duration.isFinite, duration > 0 else { return }
-        if position / duration > 0.95 {
-            clear(id) // finished
-        } else if position >= 15 { // ignore the first seconds, e.g. while seeking to the resume point
-            entries[id] = Entry(position: position, duration: duration, updated: .now)
-            save()
+    /// "Start Over" and "Mark as Unwatched".
+    func clearProgress(_ id: String) {
+        guard let api else { return }
+        change(id) { $0.position = nil; $0.watched = nil }
+        Task {
+            if let updated = try? await api.clearProgress(id) { update(updated) }
         }
     }
 
-    func clear(_ id: String) {
-        guard entries.removeValue(forKey: id) != nil else { return }
-        save()
+    private func change(_ id: String, _ body: (inout Movie) -> Void) {
+        if let i = movies.firstIndex(where: { $0.id == id }) { body(&movies[i]) }
     }
 
-    private func save() {
-        UserDefaults.standard.set(try? JSONEncoder().encode(entries), forKey: key)
+    /// Versions before 0.3 kept progress on the Apple TV. Hand it to the server once, for
+    /// movies the server has nothing for, then forget it here.
+    private func moveLocalProgressToServer(_ api: API) async {
+        struct Entry: Decodable { var position: Double; var duration: Double }
+        let key = "watchProgress"
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let entries = try? JSONDecoder().decode([String: Entry].self, from: data)
+        else { return }
+        for (id, entry) in entries {
+            guard let movie = movie(id), movie.resumePosition == nil, !movie.isWatched,
+                  let updated = try? await api.saveProgress(id, position: entry.position, duration: entry.duration)
+            else { continue }
+            update(updated)
+        }
+        UserDefaults.standard.removeObject(forKey: key)
     }
 }
 

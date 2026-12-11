@@ -46,14 +46,17 @@ jobs:
         run: go test ./...
 
       # Each binary goes in a .tar.gz so it stays executable after downloading.
+      # MovieStream's TMDB key goes into the binaries, so they show covers and descriptions.
       - name: Build binaries
+        env:
+          TMDB_TOKEN: ${{ secrets.TMDB_TOKEN }}
         run: |
           mkdir -p ../dist
           for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do
             os=${target%/*}
             arch=${target#*/}
             GOOS=$os GOARCH=$arch CGO_ENABLED=0 \
-              go build -trimpath -ldflags="-s -w" -o "../build/$os-$arch/moviestream" .
+              go build -trimpath -ldflags="-s -w -X main.builtInTMDBToken=$TMDB_TOKEN" -o "../build/$os-$arch/moviestream" .
             tar -C "../build/$os-$arch" -czf "../dist/moviestream-$os-$arch.tar.gz" moviestream
           done
           ls -l ../dist
@@ -202,6 +205,7 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          TMDB_TOKEN: ${{ secrets.TMDB_TOKEN }}
         shell: bash
         run: |
           if [ "$GITHUB_REF_TYPE" != tag ]; then

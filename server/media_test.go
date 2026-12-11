@@ -129,7 +129,7 @@ func TestFormatSummary(t *testing.T) {
 }
 
 func TestQueueSettledWaitsForFilesToStopChanging(t *testing.T) {
-	l := NewLibrary(t.TempDir(), t.TempDir(), true)
+	l := NewLibrary(t.TempDir(), t.TempDir(), t.TempDir(), true, NewTMDB("", t.TempDir()))
 	old := time.Now().Add(-2 * settleTime)
 	l.movies = map[string]*Movie{
 		"b":    {ID: "b", RelPath: "b.mkv", Status: StatusNeedsPrep, Found: old},

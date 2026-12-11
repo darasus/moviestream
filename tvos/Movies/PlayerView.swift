@@ -6,7 +6,7 @@ struct PlayerView: UIViewControllerRepresentable {
     let url: URL
     let movie: Movie
     let startAt: Double
-    let progress: WatchProgressStore
+    let model: AppModel
     let onFinish: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -44,6 +44,7 @@ struct PlayerView: UIViewControllerRepresentable {
         private var player: AVPlayer?
         private var timeObserver: Any?
         private var endObserver: NSObjectProtocol?
+        private var finished = false
 
         init(_ parent: PlayerView) { self.parent = parent }
 
@@ -65,7 +66,8 @@ struct PlayerView: UIViewControllerRepresentable {
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
                     guard let self else { return }
-                    self.parent.progress.clear(self.parent.movie.id)
+                    self.finished = true
+                    self.parent.model.markWatched(self.parent.movie.id)
                     self.parent.onFinish()
                 }
             }
@@ -73,7 +75,7 @@ struct PlayerView: UIViewControllerRepresentable {
 
         func stop() {
             if let player {
-                save(player.currentTime().seconds)
+                if !finished { save(player.currentTime().seconds) }
                 player.pause()
                 if let timeObserver { player.removeTimeObserver(timeObserver) }
             }
@@ -86,7 +88,7 @@ struct PlayerView: UIViewControllerRepresentable {
         private func save(_ position: Double) {
             var duration = player?.currentItem?.duration.seconds ?? .nan
             if !duration.isFinite { duration = parent.movie.duration }
-            parent.progress.record(id: parent.movie.id, position: position, duration: duration)
+            parent.model.recordProgress(parent.movie.id, position: position, duration: duration)
         }
     }
 }

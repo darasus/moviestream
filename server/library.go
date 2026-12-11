@@ -52,8 +52,9 @@ type Movie struct {
 
 	// Guarded by Library.mu once the movie is in the library.
 	Status   Status
-	Progress float64
+	Progress float64 // of converting
 	Err      string
+	Meta     *Meta // from TMDB; nil until looked up
 }
 
 // MovieView is what the API returns for a movie.
@@ -70,10 +71,25 @@ type MovieView struct {
 	StreamURL string  `json:"streamURL"`
 	ThumbURL  string  `json:"thumbURL"`
 
+	// From TMDB, when it found the movie. Title and Year above are TMDB's then too.
+	TMDBID      int      `json:"tmdbID,omitempty"`
+	Overview    string   `json:"overview,omitempty"`
+	Tagline     string   `json:"tagline,omitempty"`
+	Genres      []string `json:"genres,omitempty"`
+	Rating      float64  `json:"rating,omitempty"`      // out of 10
+	PosterURL   string   `json:"posterURL,omitempty"`   // portrait cover; empty if there's none
+	BackdropURL string   `json:"backdropURL,omitempty"` // wide picture; empty if there's none
+
+	// Where someone stopped watching, kept on the server so every TV sees it.
+	Position  float64 `json:"position,omitempty"`  // seconds; 0 when not started or finished
+	Watched   bool    `json:"watched,omitempty"`   // played to the end at some point
+	WatchedAt int64   `json:"watchedAt,omitempty"` // unix seconds of the last playback
+
 	// For the desktop app, which manages the files.
-	File   string `json:"file"`             // path inside the movies folder
-	Format string `json:"format,omitempty"` // e.g. "MKV · HEVC · DTS 5.1"
-	Plan   string `json:"plan,omitempty"`   // what converting will do; empty when it plays as is
+	File      string `json:"file"`                // path inside the movies folder
+	FileTitle string `json:"fileTitle,omitempty"` // the title in the file name, if TMDB's differs
+	Format    string `json:"format,omitempty"`    // e.g. "MKV · HEVC · DTS 5.1"
+	Plan      string `json:"plan,omitempty"`      // what converting will do; empty when it plays as is
 }
 
 func (m *Movie) view() MovieView {
@@ -92,9 +108,41 @@ func (m *Movie) view() MovieView {
 	}
 }
 
+// view is the movie as the API shows it, with its TMDB details and watch progress.
+// Call it with l.mu held.
+func (l *Library) view(m *Movie) MovieView {
+	v := m.view()
+	if d := m.Meta; d != nil && !d.NotFound {
+		if d.Title != "" && d.Title != v.Title {
+			v.FileTitle, v.Title = v.Title, d.Title
+		}
+		if d.Year > 0 {
+			v.Year = d.Year
+		}
+		v.TMDBID, v.Overview, v.Tagline, v.Genres, v.Rating = d.TMDBID, d.Overview, d.Tagline, d.Genres, d.Rating
+		if d.Backdrop != "" {
+			v.BackdropURL = "/backdrop/" + m.ID + "?v=" + shortHash(d.Backdrop)[:6]
+		}
+	}
+	switch {
+	case m.Poster != "":
+		v.PosterURL = "/poster/" + m.ID + "?v=" + shortHash(m.Stamp + m.Poster)[:6]
+	case m.Meta != nil && m.Meta.Poster != "":
+		v.PosterURL = "/poster/" + m.ID + "?v=" + shortHash(m.Meta.Poster)[:6]
+	}
+	if p := l.progress[m.ID]; p != nil {
+		v.Position, v.Watched, v.WatchedAt = p.Position, p.Watched, p.Updated.Unix()
+	}
+	return v
+}
+
 type Library struct {
 	root, cache string
+	data        string // watch progress: things to keep, unlike the cache
 	prepareAll  bool
+	tmdb        *TMDB
+	progress    map[string]*Progress // by movie id; guarded by mu
+	metaWake    chan struct{}
 
 	scanMu  sync.Mutex // one scan at a time
 	mu      sync.Mutex
@@ -106,13 +154,16 @@ type Library struct {
 	thumbSlots chan struct{}
 }
 
-func NewLibrary(root, cache string, prepareAll bool) *Library {
-	return &Library{
-		root: root, cache: cache, prepareAll: prepareAll,
+func NewLibrary(root, cache, data string, prepareAll bool, tmdb *TMDB) *Library {
+	l := &Library{
+		root: root, cache: cache, data: data, prepareAll: prepareAll, tmdb: tmdb,
 		movies:     map[string]*Movie{},
 		wake:       make(chan struct{}, 1),
+		metaWake:   make(chan struct{}, 1),
 		thumbSlots: make(chan struct{}, 2),
 	}
+	l.loadProgress()
+	return l
 }
 
 // A new or changed file waits this long without changing before it's converted by itself,
@@ -242,6 +293,10 @@ func (l *Library) Scan() {
 	}
 	l.mu.Unlock()
 	l.signal()
+	select {
+	case l.metaWake <- struct{}{}:
+	default:
+	}
 
 	if len(old) > 0 && (len(fresh) > 0 || removed > 0) {
 		log.Printf("Library updated: %d movies (%d new or changed, %d removed)", len(next), len(fresh), removed)
@@ -265,6 +320,7 @@ func (l *Library) setup(m *Movie) {
 	}
 	m.Probe = p
 	m.Duration = p.duration()
+	m.Meta = l.tmdb.Cached(m.Title, m.Year)
 	m.Direct = len(m.Sidecars) == 0 && p.playsAsIs(filepath.Ext(m.AbsPath))
 	switch {
 	case m.Direct || fileExists(filepath.Join(dir, "movie.mp4")):
@@ -302,7 +358,7 @@ func (l *Library) List() []MovieView {
 	l.mu.Lock()
 	out := make([]MovieView, 0, len(l.movies))
 	for _, m := range l.movies {
-		out = append(out, m.view())
+		out = append(out, l.view(m))
 	}
 	l.mu.Unlock()
 	sort.Slice(out, func(i, j int) bool {
@@ -322,7 +378,7 @@ func (l *Library) Get(id string) (MovieView, bool) {
 	if !ok {
 		return MovieView{}, false
 	}
-	return m.view(), true
+	return l.view(m), true
 }
 
 // StreamFile returns the file to stream for a movie: the original, the
@@ -336,11 +392,11 @@ func (l *Library) StreamFile(id string) (string, MovieView, error) {
 	}
 	switch {
 	case m.Status != StatusReady:
-		return "", m.view(), nil
+		return "", l.view(m), nil
 	case m.Direct:
-		return m.AbsPath, m.view(), nil
+		return m.AbsPath, l.view(m), nil
 	default:
-		return filepath.Join(l.cacheDir(id), "movie.mp4"), m.view(), nil
+		return filepath.Join(l.cacheDir(id), "movie.mp4"), l.view(m), nil
 	}
 }
 
