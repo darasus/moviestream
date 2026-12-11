@@ -1,45 +1,59 @@
-import CoreGraphics
+import AppKit
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
 let out = CommandLine.arguments[1]
 
-enum Layer { case back, front, shelf }
+let repo = URL(fileURLWithPath: CommandLine.arguments[0])
+    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+let mark = NSImage(contentsOf: repo.appendingPathComponent("server/web/mark.svg"))!
+let background = NSImage(contentsOf: repo.appendingPathComponent("scripts/icon-background.svg"))!
+
+enum Layer { case back, front, shelf, mark }
+
+/// Center the wordmark as a unit on both Top Shelf aspect ratios.
+func drawWordmark(width: CGFloat, height: CGFloat) {
+    let size = height * 0.30
+    let label = NSAttributedString(string: "MovieStream", attributes: [
+        .font: NSFont.systemFont(ofSize: size * 0.64, weight: .bold),
+        .foregroundColor: NSColor.white,
+        .kern: -size * 0.012,
+    ])
+    let gap = size * 0.1
+    let x = (width - label.size().width - size - gap) / 2
+    mark.draw(in: CGRect(x: x, y: (height - size) / 2, width: size, height: size))
+    label.draw(at: CGPoint(x: x + size + gap, y: (height - label.size().height) / 2))
+}
 
 func render(_ w: Int, _ h: Int, _ layer: Layer, _ path: String) {
     let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
                         space: CGColorSpace(name: CGColorSpace.sRGB)!,
                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     let W = CGFloat(w), H = CGFloat(h)
-    if layer != .front {
-        let colors = [CGColor(srgbRed: 0.20, green: 0.12, blue: 0.45, alpha: 1),
-                      CGColor(srgbRed: 0.55, green: 0.15, blue: 0.45, alpha: 1)] as CFArray
-        let g = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB)!, colors: colors, locations: [0, 1])!
-        ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: H), end: CGPoint(x: W, y: 0), options: [])
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+    let bounds = CGRect(x: 0, y: 0, width: W, height: H)
+    switch layer {
+    case .back:
+        background.draw(in: bounds)
+    case .front:
+        let side = H * 0.76
+        // The wider left edge of the play symbol puts its visual center left of its bounds.
+        mark.draw(in: CGRect(x: W / 2 - side * 0.44, y: (H - side) / 2, width: side, height: side))
+    case .shelf:
+        background.draw(in: bounds)
+        drawWordmark(width: W, height: H)
+    case .mark:
+        mark.draw(in: bounds)
     }
-    if layer != .back {
-        // A screen with a play button.
-        let s = min(W, H) * (layer == .shelf ? 0.5 : 0.62)
-        let cx = layer == .shelf ? W * 0.5 : W / 2, cy = H / 2
-        let screen = CGRect(x: cx - s * 0.8, y: cy - s * 0.5, width: s * 1.6, height: s)
-        ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.95))
-        ctx.setLineWidth(s * 0.07)
-        ctx.addPath(CGPath(roundedRect: screen, cornerWidth: s * 0.14, cornerHeight: s * 0.14, transform: nil))
-        ctx.strokePath()
-        let t = s * 0.42
-        ctx.setFillColor(CGColor(gray: 1, alpha: 1))
-        ctx.move(to: CGPoint(x: cx - t * 0.38, y: cy - t * 0.5))
-        ctx.addLine(to: CGPoint(x: cx - t * 0.38, y: cy + t * 0.5))
-        ctx.addLine(to: CGPoint(x: cx + t * 0.5, y: cy))
-        ctx.closePath()
-        ctx.fillPath()
-    }
+    NSGraphicsContext.restoreGraphicsState()
+
     let url = URL(fileURLWithPath: path)
     try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
     let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil)!
     CGImageDestinationAddImage(dest, ctx.makeImage()!, nil)
-    CGImageDestinationFinalize(dest)
+    precondition(CGImageDestinationFinalize(dest), "Could not write \(path)")
 }
 
 let info = #""info" : { "author" : "xcode", "version" : 1 }"#
@@ -51,6 +65,12 @@ func write(_ path: String, _ json: String) {
 
 let cat = "\(out)/Assets.xcassets"
 write("\(cat)/Contents.json", "{ \(info) }")
+let logo = "\(cat)/MovieStreamMark.imageset"
+render(192, 192, .mark, "\(logo)/mark.png")
+write("\(logo)/Contents.json", """
+{ "images" : [ { "filename" : "mark.png", "idiom" : "tv", "scale" : "1x" } ], \(info) }
+""")
+
 let brand = "\(cat)/App Icon & Top Shelf Image.brandassets"
 write("\(brand)/Contents.json", """
 { "assets" : [

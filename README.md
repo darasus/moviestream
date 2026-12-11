@@ -28,7 +28,8 @@ Three parts:
 - **Covers and details:** the server looks each movie up on [TMDB](https://www.themoviedb.org) by the title and year in its file name, and keeps its poster, backdrop, real title, description, genres, rating and trailer. Each movie is looked up once; ones TMDB doesn't know keep the file name's title and a frame from the video. A `Movie.jpg`, `Movie-poster.jpg`, or `poster.jpg` in a folder with one movie is used as its poster instead.
 - **Watch progress:** the server keeps where you stopped in each movie, so every Apple TV, the browser page and the Mac app show the same thing: a progress bar on the poster, "Continue Watching", "Resume" and "Start Over", and a checkmark once a movie is watched (past 95%, or with "Mark as Watched").
 - **Trailers:** a Trailer button wherever TMDB lists one. Trailers are on YouTube: the Mac app and browsers play them in a window, and the Apple TV opens them in the YouTube app (tvOS apps can't show web pages, and YouTube videos only play in YouTube's own player).
-- **Browsers:** the server also has a simple web page, so phones and laptops can watch too.
+- On **Home**, play a featured movie, pick up where you left off in Continue Watching, or browse all your movies. On Apple TV, search by title or genre and select the server name to refresh or change servers.
+- In a **browser**, open the server address on a phone or laptop. Select a movie for details, playback and watch controls. Press `/` to search by title, genre or file name. Library lets you filter by watch status.
 
 ## Run the server
 
@@ -58,8 +59,8 @@ The first time it runs, macOS asks whether `moviestream` may accept incoming con
 Instead of running the server in a terminal, you can use **MovieStream**, a Mac app with the server built in.
 
 - **Sharing:** pick your movies folder once, and it starts sharing whenever the app is open.
-- **Library:** looks like the Apple TV app: Continue Watching with how much is left, Recently Added, and every movie as a poster, with a progress bar or a checkmark once it's watched. Search finds movies by title or file name. Converting happens by itself in the background, so the app doesn't show it.
-- **Per movie:** click a poster for its backdrop, details and description, as on the TV, and:
+- In **Library**, filter movies by watch status. Press ⌘F to search by title, file name or genre. Progress bars show how far you got, and a checkmark means you finished the movie.
+- Click a poster to see movie details and controls.
   - **Play, or Resume and Start Over:** plays in its own window with Apple's player (the one QuickTime uses: full screen, picture in picture, AirPlay, audio and subtitle choices). Where you stop is saved, so the Apple TV picks up from there, and the other way round.
   - **Trailer.**
   - **Mark as Watched / Unwatched,** for every Apple TV at once.
@@ -101,7 +102,14 @@ Releases go to TestFlight (see [Install](#install)). To run your own changes on 
 With a free Apple ID, the app stops opening after 7 days and has to be run from Xcode again. The Xcode project and target are still called Movies; the app shows up as MovieStream.
 
 If you add Swift files, run `xcodegen generate` in `tvos/` to update the project (`brew install xcodegen`).
-The app icon and Top Shelf images are drawn by `tvos/scripts/make_icons.swift` (`swift scripts/make_icons.swift Movies`).
+## MovieStream artwork
+
+The apps share the ribbon logo in `server/web/mark.svg` and the icon background in `scripts/icon-background.svg`. After editing either SVG, run these commands from the repository root on macOS to regenerate the Mac and browser touch icons, Apple TV layers and Top Shelf images.
+
+```sh
+swift desktop/icon/make-icon.swift
+swift tvos/scripts/make_icons.swift tvos/Movies
+```
 
 ## Build pipeline
 
@@ -158,6 +166,6 @@ To sign a local build like a release, pass the identity from your keychain: `SIG
 ## Limits, on purpose
 
 - No accounts or passwords. Anyone on your Wi-Fi can watch.
-- No movie info service (plots, cast). Titles and years come from file names like `The.Matrix.1999.1080p.mkv`.
+- Without TMDB, titles and years come from file names like `The.Matrix.1999.1080p.mkv`.
 - Picture-based subtitles from Blu-ray/DVD rips (PGS/VobSub) are skipped, because they would need OCR.
 - Converted copies stay in the cache folder until you delete it.
