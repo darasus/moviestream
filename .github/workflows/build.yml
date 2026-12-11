@@ -2,9 +2,12 @@ name: Build
 
 # Runs when something lands on master (a merged pull request or a direct push),
 # and on demand from the Actions tab.
+# Pushing a version tag (git tag v0.2.0 && git push origin v0.2.0) runs the same
+# checks and then publishes a GitHub Release with the builds attached.
 on:
   push:
     branches: [master]
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -39,13 +42,16 @@ jobs:
       - name: Test
         run: go test ./...
 
+      # Each binary goes in a .tar.gz so it stays executable after downloading.
       - name: Build binaries
         run: |
+          mkdir -p ../dist
           for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do
             os=${target%/*}
             arch=${target#*/}
             GOOS=$os GOARCH=$arch CGO_ENABLED=0 \
-              go build -trimpath -ldflags="-s -w" -o "../dist/moviestream-$os-$arch" .
+              go build -trimpath -ldflags="-s -w" -o "../build/$os-$arch/moviestream" .
+            tar -C "../build/$os-$arch" -czf "../dist/moviestream-$os-$arch.tar.gz" moviestream
           done
           ls -l ../dist
 
@@ -110,8 +116,10 @@ jobs:
       - name: Test
         run: cargo test
 
+      # On a version tag the app gets that version (v0.2.0 -> 0.2.0); otherwise the one in Cargo.toml.
       - name: Build Movies Server.app
         run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then export VERSION="${GITHUB_REF_NAME#v}"; fi
           ./bundle.sh
           ditto -c -k --keepParent "dist/Movies Server.app" dist/Movies-Server-macOS.zip
 
@@ -119,3 +127,32 @@ jobs:
         with:
           name: movies-server-app
           path: desktop/dist/Movies-Server-macOS.zip
+
+  release:
+    name: Publish release
+    if: github.ref_type == 'tag'
+    needs: [server, tvos, desktop]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          path: release
+          merge-multiple: true
+
+      - name: Add checksums
+        working-directory: release
+        run: |
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Movies $GITHUB_REF_NAME" \
+            --generate-notes \
+            --verify-tag

@@ -5,6 +5,8 @@ set -eu
 cd "$(dirname "$0")"
 out="${1:-dist}"
 app="$out/Movies Server.app"
+# The app's version: $VERSION if set (the pipeline sets it from the release tag), else Cargo.toml's.
+version="${VERSION:-$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)}"
 
 cargo build --release
 (cd ../server && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "../desktop/target/release/moviestream" .)
@@ -23,7 +25,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleIdentifier</key><string>dev.moviestream.desktop</string>
   <key>CFBundleExecutable</key><string>movies-server</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>

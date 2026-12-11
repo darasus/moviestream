@@ -25,7 +25,7 @@ Three parts:
 
 ## Run the server
 
-Needs Go and ffmpeg (`brew install go ffmpeg`).
+Needs ffmpeg (`brew install ffmpeg`). Download the server for your computer from the [latest release](https://github.com/darasus/moviestream/releases/latest) (`moviestream-darwin-arm64.tar.gz` for an Apple Silicon Mac) and unpack it, or build it yourself with Go:
 
 ```bash
 cd server && go build -o moviestream .
@@ -59,7 +59,9 @@ Instead of running the server in a terminal, you can use **Movies Server**, a Ma
 
 Quitting the app stops the server. So does the app crashing or being force-quit: the server watches for that and shuts down too.
 
-Build it (needs Rust, Go, Xcode and ffmpeg):
+Download `Movies-Server-macOS.zip` from the [latest release](https://github.com/darasus/moviestream/releases/latest), unzip it and drag the app to Applications. It runs on Apple Silicon Macs and needs ffmpeg (`brew install ffmpeg`).
+
+Or build it yourself (needs Rust, Go, Xcode and ffmpeg):
 
 ```bash
 cd desktop && ./bundle.sh
@@ -67,7 +69,7 @@ cd desktop && ./bundle.sh
 
 That makes `desktop/dist/Movies Server.app`; drag it to Applications. While working on it, `cargo run -- ~/Movies` runs it against a folder without remembering that folder. Each pipeline run also attaches a zipped build of the app.
 
-The app isn't signed with a developer certificate. If you copy it to another Mac, macOS blocks it the first time; allow it under System Settings → Privacy & Security → Open Anyway.
+The app isn't signed with a developer certificate. When you download it or copy it to another Mac, macOS blocks it the first time; allow it under System Settings → Privacy & Security → Open Anyway.
 
 ## Put the app on your Apple TV
 
@@ -90,6 +92,16 @@ The app icon and Top Shelf images are drawn by `tvos/scripts/make_icons.swift` (
 - **Server:** checks formatting, runs `go vet` and the tests, and builds binaries for macOS and Linux (arm64 and x86-64). They're attached to the run as the `moviestream-server` artifact.
 - **Apple TV app:** builds the app for the tvOS Simulator, without code signing.
 - **Desktop app:** checks formatting, runs clippy and the tests, and builds `Movies Server.app`. The app is attached to the run as the `movies-server-app` artifact.
+
+### Releases
+
+Pushing a tag that starts with `v` runs the same checks and, if they all pass, publishes a [GitHub Release](https://github.com/darasus/moviestream/releases):
+
+```bash
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+The release has the Mac app (stamped with the tag's version), the server for each platform, a `SHA256SUMS.txt`, and notes listing the changes since the last release. Unlike run artifacts, release downloads don't need a GitHub login and don't expire. The Apple TV app isn't included, because it's installed from Xcode.
 
 ## Limits, on purpose
 
