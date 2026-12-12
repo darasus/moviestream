@@ -13,9 +13,9 @@
 Choose a movie folder on your Mac. MovieStream finds posters, prepares files for playback and remembers where you stopped. Pause on the TV and pick up on your laptop.
 
 <details>
-<summary><strong>Preview the redesigned library</strong></summary>
+<summary><strong>Explore the library</strong></summary>
 
-The [main branch](https://github.com/darasus/moviestream/tree/main) includes a redesigned library for Mac, Apple TV and the web. This screenshot shows the browser's movie controls with a sample title. The latest release may look different.
+On Mac, Apple TV and the web, choose a movie to see its details and pick up where you left off. Here’s the browser view with a sample title.
 
 ![Movie details for Beyond the Horizon with 1 hour 14 minutes left and controls to resume, start over or mark as watched](docs/browser.jpg)
 

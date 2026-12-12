@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 100 100">
+  <title>MovieStream</title>
+  <defs>
+    <linearGradient id="sky" gradientUnits="userSpaceOnUse" x1="13" y1="8" x2="53" y2="49">
+      <stop stop-color="#b6fff9"/>
+      <stop offset=".29" stop-color="#5aeeff"/>
+      <stop offset=".7" stop-color="#399cff"/>
+      <stop offset="1" stop-color="#3943d8"/>
+    </linearGradient>
+    <linearGradient id="current" gradientUnits="userSpaceOnUse" x1="10" y1="59" x2="84" y2="38">
+      <stop stop-color="#789cff"/>
+      <stop offset=".31" stop-color="#7572ff"/>
+      <stop offset=".63" stop-color="#a16bff"/>
+      <stop offset="1" stop-color="#6239c5"/>
+    </linearGradient>
+    <linearGradient id="dusk" gradientUnits="userSpaceOnUse" x1="13" y1="94" x2="82" y2="39">
+      <stop stop-color="#7940ff"/>
+      <stop offset=".28" stop-color="#ba55ff"/>
+      <stop offset=".62" stop-color="#ff62bb"/>
+      <stop offset=".84" stop-color="#ff8591"/>
+      <stop offset="1" stop-color="#ffcd91"/>
+    </linearGradient>
+    <linearGradient id="light" x1="0" x2=".95" y1=".5" y2="0">
+      <stop stop-color="white" stop-opacity=".12"/>
+      <stop offset=".56" stop-color="white" stop-opacity=".7"/>
+      <stop offset="1" stop-color="white" stop-opacity=".18"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sky)" d="M11 42V18C11 8 21 3 30 8L86 40C56 22 51 52 11 42Z"/>
+  <path fill="url(#current)" d="M11 50C48 62 59 23 86 40C60 28 44 77 11 65Z"/>
+  <path fill="url(#dusk)" d="M11 73C46 85 64 26 86 40C95 45 95 55 86 60L30 92C21 97 11 92 11 82Z"/>
+  <path fill="url(#light)" d="M11 42V18C11 8 21 3 30 8L86 40L30 9C21 4 12 9 12 18Z
+    M11 50C48 62 59 23 86 40C59 25 48 64 11 51Z
+    M11 73C46 85 64 26 86 40C64 28 47 87 11 74Z"/>
+</svg>

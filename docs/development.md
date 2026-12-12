@@ -47,7 +47,7 @@ When you add Swift files, install XcodeGen with `brew install xcodegen` and run 
 
 ## MovieStream artwork
 
-On [main](https://github.com/darasus/moviestream/tree/main), the apps share the ribbon logo in `server/web/mark.svg` and the icon background in `scripts/icon-background.svg`. After editing either SVG, run these commands from the repository root on macOS to regenerate the Mac and browser touch icons, Apple TV layers and Top Shelf images.
+The apps share the ribbon logo in `server/web/mark.svg` and the icon background in `scripts/icon-background.svg`. After editing either SVG, run these commands from the repository root on macOS to regenerate the Mac and browser touch icons, Apple TV layers and Top Shelf images.
 
 ```sh
 swift desktop/icon/make-icon.swift
