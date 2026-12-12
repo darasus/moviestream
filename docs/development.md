@@ -1,0 +1,113 @@
+# Building MovieStream
+
+[Back to MovieStream](../README.md) · [Standalone server](../README.md#run-the-server) · [Release process](#releases)
+
+Run commands from the repository root unless a step specifies another folder.
+
+| Component | Built with | Purpose |
+| --- | --- | --- |
+| [desktop](../desktop/) | Rust and [GPUI](https://www.gpui.rs) | Runs the server, manages local files and plays movies on Mac |
+| [tvos](../tvos/) | SwiftUI and AVKit | Finds servers over Bonjour and plays movies on Apple TV |
+| [server](../server/) | Go and FFmpeg | Scans the library, serves the browser player and keeps watch history |
+
+## The Mac app
+
+Install Rust, Go, Xcode and FFmpeg. Build the Mac app and disk image with the bundle script.
+
+```sh
+(cd desktop && ./bundle.sh)
+```
+
+The script creates `desktop/dist/MovieStream.app` and `desktop/dist/MovieStream.dmg`. Each build workflow also attaches a DMG.
+
+To run against a temporary folder selection during development, first build the server where the Mac app expects it.
+
+```sh
+(cd server && go build -o moviestream .)
+(cd desktop && cargo run -- ~/Movies)
+```
+
+### Signing and updates
+
+Official releases since 0.2.0 are signed with a Developer ID and notarized by Apple. Users of 0.1.0 (Movies Server) need to download the latest version once. Local builds and workflow builds of `master` use ad hoc signatures by default. They cannot update themselves, and macOS may require approval under **System Settings → Privacy & Security → Open Anyway** on another Mac.
+
+Before installing an update, MovieStream checks the DMG against the SHA-256 digest on GitHub, verifies that the DMG and bundled app share the installed app's Apple developer team, and checks that the version matches the release.
+
+## Run the Apple TV app from Xcode
+
+[Install a release through TestFlight](../README.md#install) or run your changes directly on Apple TV.
+
+1. Pair the Apple TV with your Mac. Open **Settings → Remotes and Devices → Remote App and Devices** on Apple TV and **Window → Devices and Simulators** in Xcode.
+2. Open `tvos/Movies.xcodeproj`. In the **Movies** target, select your team under **Signing & Capabilities**. If Xcode rejects the bundle ID, choose a unique one.
+3. Choose your Apple TV as the run destination and press **Run**.
+
+With a free Apple ID, run the app from Xcode again after seven days. The project and target are called Movies. The app appears as MovieStream on the TV.
+
+When you add Swift files, install XcodeGen with `brew install xcodegen` and run `(cd tvos && xcodegen generate)`.
+
+## MovieStream artwork
+
+On [main](https://github.com/darasus/moviestream/tree/main), the apps share the ribbon logo in `server/web/mark.svg` and the icon background in `scripts/icon-background.svg`. After editing either SVG, run these commands from the repository root on macOS to regenerate the Mac and browser touch icons, Apple TV layers and Top Shelf images.
+
+```sh
+swift desktop/icon/make-icon.swift
+swift tvos/scripts/make_icons.swift tvos/Movies
+```
+
+## Build pipeline
+
+The [build workflow](../.github/workflows/build.yml) runs on pushes to `master`, including merged pull requests. You can also start it from the [Actions tab](https://github.com/darasus/moviestream/actions/workflows/build.yml).
+
+| Job | Checks | Build output |
+| --- | --- | --- |
+| Server | Formatting, `go vet` and tests | macOS and Linux binaries for arm64 and x86-64 in `moviestream-server` |
+| Apple TV | tvOS Simulator build | Unsigned simulator app |
+| Desktop | Formatting, Clippy and tests | `MovieStream.dmg` in `moviestream-macos` |
+
+## Releases
+
+Bump `version` in `desktop/Cargo.toml`, merge the change to `master` and check out the merged commit. The release tag must match the app version or the workflow will reject it.
+
+```sh
+version=$(sed -n 's/^version = "\(.*\)"/v\1/p' desktop/Cargo.toml | head -1)
+git tag "$version" && git push origin "$version"
+```
+
+A version tag runs the same checks, then publishes [release notes and MovieStream.dmg](https://github.com/darasus/moviestream/releases). With the credentials below, the workflow signs and notarizes the DMG and uploads the matching Apple TV version to TestFlight. The release notes include the TestFlight build number. Release downloads are public.
+
+### Mac signing
+
+Export your Developer ID Application certificate from **Keychain Access → My Certificates** as a password-protected `.p12` file. Run the setup script with its path.
+
+```sh
+./scripts/setup-signing.sh ~/Downloads/Certificates.p12
+```
+
+The script asks for the export password, Apple ID and an [app-specific password](https://account.apple.com). It checks them with Apple and stores `MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` as repository secrets. Without them, the release uses ad hoc signing and cannot update itself.
+
+To sign a local build with your keychain identity, run `(cd desktop && SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./bundle.sh)`.
+
+### TestFlight
+
+1. Register the bundle ID `dev.moviestream.tv` at [Apple Developer](https://developer.apple.com/account/resources/identifiers/list).
+2. In [App Store Connect](https://appstoreconnect.apple.com/apps), create a tvOS app with that bundle ID and a unique store name. The app appears as MovieStream on the TV.
+3. Add testers to an internal TestFlight group with automatic distribution.
+4. Under **Users and Access → Integrations → Team Keys**, create an Admin key and download its `.p8` file. Run the setup script with the file path.
+
+```sh
+./scripts/setup-testflight.sh ~/Downloads/AuthKey_XXXXXXXXXX.p8
+```
+
+The script checks the key with Apple and stores `ASC_KEY_P8`, `ASC_KEY_ID` and `ASC_ISSUER_ID`. Without these secrets, the workflow still publishes the DMG and notes that it skipped the Apple TV upload.
+
+### TMDB
+
+[Create a TMDB API key](https://www.themoviedb.org/settings/api) and enter its API Read Access Token when prompted.
+
+```sh
+gh secret set TMDB_TOKEN -R darasus/moviestream
+```
+
+The release build embeds this token in the server so users get posters and descriptions immediately. Anyone with the binary can extract the token. Use a read-only token and replace it on TMDB if needed.
+
+Without a token, MovieStream shows file names and video frames. Set `TMDB_TOKEN` before running `desktop/bundle.sh` to include metadata in a local build.
