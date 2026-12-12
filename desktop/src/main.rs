@@ -1255,7 +1255,7 @@ impl MoviesServer {
         picks
     }
 
-    fn spotlight(&self, height: f32, cx: &mut Context<Self>) -> Div {
+    fn spotlight(&self, height: f32, inset: f32, cx: &mut Context<Self>) -> Div {
         let picks = self.picks();
         let count = picks.len();
         let index = self.featured % count;
@@ -1284,7 +1284,7 @@ impl MoviesServer {
             .child(
                 v_flex()
                     .absolute()
-                    .left_10()
+                    .left(px(inset))
                     .bottom_8()
                     .w(relative(0.56))
                     .gap_2()
@@ -1360,7 +1360,7 @@ impl MoviesServer {
                     h_flex()
                         .absolute()
                         .bottom_8()
-                        .right_10()
+                        .right(px(inset))
                         .gap_2()
                         .child(h_flex().gap(px(6.)).mr_3().children((0..count).map(|i| {
                             div()
@@ -1454,14 +1454,19 @@ impl MoviesServer {
 
         let query = self.search.read(cx).value().trim().to_lowercase();
         let width = f32::from(window.viewport_size().width);
-        let columns = ((width - 60.) / 175.).floor().max(4.);
-        let poster = ((width - 80. - (columns - 1.) * 20.) / columns).floor();
+        let inset = (width * 0.028).clamp(20., 40.);
+        let available = width - 2. * inset;
+        let columns = ((available + CARD_GAP) / (MIN_POSTER + CARD_GAP))
+            .floor()
+            .max(1.) as u16;
+        let poster = (available + CARD_GAP) / f32::from(columns) - CARD_GAP;
         let mut page = v_flex()
             .id("browse")
             .track_scroll(&self.browse_scroll)
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .restrict_scroll_to_axis()
             .pb_8()
             .gap_6();
 
@@ -1481,7 +1486,7 @@ impl MoviesServer {
                 .collect();
             let header = h_flex()
                 .justify_between()
-                .px_10()
+                .px(px(inset))
                 .pt_6()
                 .child(
                     h_flex()
@@ -1529,7 +1534,7 @@ impl MoviesServer {
                         "No matches. Try a different title, file name or genre."
                     })
             } else {
-                self.grid(found, poster, cx).mx_10()
+                self.grid(found, columns, cx).mx(px(inset))
             });
             return v_flex()
                 .flex_1()
@@ -1541,6 +1546,7 @@ impl MoviesServer {
 
         page = page.child(self.spotlight(
             (f32::from(window.viewport_size().height) * 0.48).clamp(280., 520.),
+            inset,
             cx,
         ));
         let mut continuing: Vec<&Movie> = self
@@ -1559,7 +1565,7 @@ impl MoviesServer {
                     .map(|m| self.wide_card(m, cx).into_any_element())
                     .collect(),
             );
-            page = page.child(row);
+            page = page.child(row.mx(px(inset)));
         }
         if self.movies.len() > 8 {
             let mut recent: Vec<&Movie> = self.movies.iter().collect();
@@ -1571,23 +1577,31 @@ impl MoviesServer {
                 recent
                     .into_iter()
                     .take(12)
-                    .map(|m| self.poster_card(m, "recent", poster, cx).into_any_element())
+                    .map(|m| {
+                        self.poster_card(m, "recent", cx)
+                            .w(px(poster))
+                            .into_any_element()
+                    })
                     .collect(),
             );
-            page = page.child(row);
+            page = page.child(row.mx(px(inset)));
         }
-        let all = self.grid(self.movies.iter().collect(), poster, cx);
+        let all = self.grid(self.movies.iter().collect(), columns, cx);
         v_flex()
             .flex_1()
             .min_h_0()
             .child(self.top_row(true, cx))
-            .child(page.child(self.section("All Movies", all.into_any_element(), None)))
+            .child(
+                page.child(
+                    self.section("All Movies", all.into_any_element(), None)
+                        .mx(px(inset)),
+                ),
+            )
             .into_any_element()
     }
 
     fn section(&self, title: &str, content: AnyElement, arrows: Option<Div>) -> Div {
         v_flex()
-            .mx_10()
             .flex_none()
             .gap_3()
             .child(
@@ -1614,9 +1628,10 @@ impl MoviesServer {
     ) -> Div {
         let row = h_flex()
             .id(title)
-            .gap(px(20.))
+            .gap(px(CARD_GAP))
             .items_start()
             .overflow_x_scroll()
+            .restrict_scroll_to_axis()
             .track_scroll(scroll)
             .pb_2()
             .children(cards);
@@ -1640,7 +1655,7 @@ impl MoviesServer {
                         .when(!enabled, |b| b.opacity(0.35).cursor_default())
                         .when(enabled, |b| {
                             b.on_click(move |_, window, _| {
-                                let step = width + 20.;
+                                let step = width + CARD_GAP;
                                 let count = (f32::from(handle.bounds().size.width) / step)
                                     .floor()
                                     .max(1.);
@@ -1658,18 +1673,18 @@ impl MoviesServer {
         self.section(title, row.into_any_element(), arrows)
     }
 
-    fn grid(&self, movies: Vec<&Movie>, poster: f32, cx: &mut Context<Self>) -> Div {
-        h_flex()
+    fn grid(&self, movies: Vec<&Movie>, columns: u16, cx: &mut Context<Self>) -> Div {
+        // Let a short library fill one row without making a lone result window-sized.
+        let columns = usize::from(columns).min(movies.len()).max(1) as u16;
+        div()
+            .grid()
+            .grid_cols(columns)
+            .max_w(px(f32::from(columns) * (MAX_POSTER + CARD_GAP) - CARD_GAP))
             .flex_none()
-            .flex_wrap()
             .items_start()
-            .gap_x(px(20.))
+            .gap_x(px(CARD_GAP))
             .gap_y_6()
-            .children(
-                movies
-                    .into_iter()
-                    .map(|m| self.poster_card(m, "all", poster, cx).into_any_element()),
-            )
+            .children(movies.into_iter().map(|m| self.poster_card(m, "all", cx)))
     }
 
     fn image(&self, url: &str) -> Option<Arc<Image>> {
@@ -1679,17 +1694,21 @@ impl MoviesServer {
         }
     }
 
-    /// A picture that fills `w`×`h`. Without TMDB's picture it's a frame from the video with
-    /// the title on it, as on the TV. Shows progress and a checkmark once watched.
-    fn artwork(&self, movie: &Movie, url: &str, w: f32, h: f32) -> Div {
+    /// Fill the card at the artwork's aspect ratio, with a video frame as fallback.
+    fn artwork(&self, movie: &Movie, wide: bool) -> Div {
+        let url = if wide {
+            movie.backdrop()
+        } else {
+            movie.poster()
+        };
         let from_tmdb =
             Some(url) == movie.poster_url.as_deref() || Some(url) == movie.backdrop_url.as_deref();
         let image = self.image(url);
-        let titled = (!from_tmdb && w < 300.) || image.is_none();
+        let titled = (!from_tmdb && !wide) || image.is_none();
         div()
             .relative()
-            .w(px(w))
-            .h(px(h))
+            .w_full()
+            .aspect_ratio(if wide { 16. / 9. } else { 2. / 3. })
             .flex_none()
             .rounded_xl()
             .overflow_hidden()
@@ -1733,7 +1752,7 @@ impl MoviesServer {
                         }))
                         .text_color(white())
                         .font_semibold()
-                        .when(w >= 300., |d| d.text_lg())
+                        .when(wide, |d| d.text_lg())
                         .line_clamp(3)
                         .child(movie.title.clone()),
                 )
@@ -1780,13 +1799,7 @@ impl MoviesServer {
         })
     }
 
-    fn poster_card(
-        &self,
-        movie: &Movie,
-        list: &str,
-        poster: f32,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    fn poster_card(&self, movie: &Movie, list: &str, cx: &mut Context<Self>) -> Stateful<Div> {
         let muted = cx.theme().muted_foreground;
         let subtitle = match movie.resume_at() {
             Some(_) => watch_state(movie),
@@ -1794,7 +1807,7 @@ impl MoviesServer {
         };
         v_flex()
             .id(SharedString::from(format!("{list}-{}", movie.id)))
-            .w(px(poster))
+            .min_w_0()
             .flex_none()
             .gap_1p5()
             .cursor_pointer()
@@ -1808,7 +1821,7 @@ impl MoviesServer {
                     .border_color(transparent_black())
                     .shadow_lg()
                     .hover(|d| d.border_color(white().opacity(0.9)))
-                    .child(self.artwork(movie, movie.poster(), poster - 4., (poster - 4.) * 1.5)),
+                    .child(self.artwork(movie, false)),
             )
             .child(
                 v_flex()
@@ -1842,7 +1855,7 @@ impl MoviesServer {
                     .border_color(transparent_black())
                     .shadow_lg()
                     .hover(|d| d.border_color(white().opacity(0.9)))
-                    .child(self.artwork(movie, movie.backdrop(), WIDE_W - 4., WIDE_H)),
+                    .child(self.artwork(movie, true)),
             )
             .child(
                 v_flex()
@@ -2175,7 +2188,9 @@ fn drag_area() -> Div {
 }
 
 const WIDE_W: f32 = 324.;
-const WIDE_H: f32 = 180.;
+const MIN_POSTER: f32 = 155.;
+const MAX_POSTER: f32 = 260.;
+const CARD_GAP: f32 = 20.;
 
 /// A thin white bar, as on the TV.
 fn progress_bar(fraction: f32) -> Div {

@@ -111,14 +111,25 @@ const railObserver = new ResizeObserver(entries => {
   for (const {target} of entries) target.onscroll();
 });
 
+// A small sideways drift during a vertical trackpad swipe can snap the row
+// to the next poster. Leave horizontal swipes and regular wheel input native.
+function scrollPastRail(event) {
+  if (!event.cancelable || event.ctrlKey || event.shiftKey || event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL) return;
+  if (!event.deltaX || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+  event.preventDefault();
+  window.scrollBy({top: event.deltaY, behavior: 'instant'});
+}
+
 function section(title, list, rail = false, wide = false) {
   if (!list.length) return;
   const group = element('section');
   const row = element('div', rail ? (wide ? 'rail wide' : 'rail') : 'grid');
+  if (!rail) row.style.setProperty('--count', list.length);
   if (title) {
     const heading = element('div', 'row-title');
     heading.append(element('h2', '', title));
     if (rail) {
+      row.addEventListener('wheel', scrollPastRail, {passive: false});
       const arrows = element('div', 'arrows');
       for (const direction of [-1, 1]) {
         const move = button('', () => row.scrollBy({
