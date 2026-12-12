@@ -20,7 +20,8 @@ use std::{
 use api::Movie;
 use gpui_kit::{
     component::{
-        ActiveTheme as _, Disableable as _, StyledExt as _, Theme, ThemeMode, WindowExt as _,
+        ActiveTheme as _, Disableable as _, Icon, IconName, StyledExt as _, Theme, ThemeMode,
+        WindowExt as _,
         button::{Button, ButtonVariants as _},
         h_flex,
         input::{Input, InputEvent, InputState},
@@ -39,6 +40,7 @@ use updates::{Installed, State as UpdateState};
 actions!(
     movies_server,
     [
+        FindMovie,
         Quit,
         OpenSettings,
         CheckForUpdates,
@@ -85,9 +87,26 @@ fn main() {
             root.background = transparent_black().into();
 
             cx.bind_keys([
+                KeyBinding::new("cmd-f", FindMovie, None),
                 KeyBinding::new("cmd-q", Quit, None),
                 KeyBinding::new("cmd-,", OpenSettings, None),
             ]);
+            cx.on_action(|_: &FindMovie, cx| {
+                with_view(cx, |this, cx| {
+                    if this.running() && !this.movies.is_empty() {
+                        this.show_settings = false;
+                        this.selected = None;
+                        let search = this.search.clone();
+                        let window = this.window;
+                        cx.defer(move |cx| {
+                            let _ = window.update(cx, |_, window, cx| {
+                                search.focus_handle(cx).focus(window, cx);
+                            });
+                        });
+                        cx.notify();
+                    }
+                })
+            });
             cx.on_action(|_: &OpenSettings, cx| {
                 with_view(cx, |this, cx| {
                     this.show_settings = true;
@@ -149,7 +168,35 @@ struct Playing {
     last_saved: Instant,
 }
 
+#[derive(Clone, Copy, PartialEq, Default)]
+enum Filter {
+    #[default]
+    All,
+    Unwatched,
+    Continuing,
+    Watched,
+}
+
+impl Filter {
+    fn matches(self, movie: &Movie) -> bool {
+        match self {
+            Self::All => true,
+            Self::Unwatched => !movie.watched && movie.resume_at().is_none(),
+            Self::Continuing => movie.resume_at().is_some(),
+            Self::Watched => movie.watched && movie.resume_at().is_none(),
+        }
+    }
+}
+
 struct MoviesServer {
+    library: bool,
+    filter: Filter,
+    featured: usize,
+    browse_scroll: ScrollHandle,
+    continue_scroll: ScrollHandle,
+    recent_scroll: ScrollHandle,
+    mark: Arc<Image>,
+    horizon: Arc<Image>,
     settings: Settings,
     binary: Option<PathBuf>,
     server: Option<ServerProcess>,
@@ -186,7 +233,12 @@ impl MoviesServer {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search movies"));
         let subscriptions = vec![
-            cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify()),
+            cx.subscribe(&search, |this, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.browse_scroll.scroll_to_item(0);
+                }
+                cx.notify()
+            }),
             cx.on_app_quit(|this, _| {
                 // Remember where the movie was before the server goes.
                 if let Some(playing) = this.playing.take()
@@ -242,6 +294,20 @@ impl MoviesServer {
         let next_update_check = (installed.is_some() && settings.auto_update)
             .then(|| Instant::now() + updates::FIRST_CHECK);
         let mut this = Self {
+            library: false,
+            filter: Filter::All,
+            featured: 0,
+            browse_scroll: ScrollHandle::new(),
+            continue_scroll: ScrollHandle::new(),
+            recent_scroll: ScrollHandle::new(),
+            mark: Arc::new(Image::from_bytes(
+                ImageFormat::Svg,
+                include_bytes!("../../server/web/mark.svg").to_vec(),
+            )),
+            horizon: Arc::new(Image::from_bytes(
+                ImageFormat::Jpeg,
+                include_bytes!("../../server/web/horizon.jpg").to_vec(),
+            )),
             settings,
             binary,
             server: None,
@@ -409,9 +475,10 @@ impl MoviesServer {
 
     fn load_thumbs(&mut self, cx: &mut Context<Self>) {
         let wanted: Vec<String> = self
-            .movies
-            .iter()
-            .map(|m| m.poster().to_string())
+            .picks()
+            .into_iter()
+            .map(|m| m.backdrop().to_string())
+            .chain(self.movies.iter().map(|m| m.poster().to_string()))
             .chain(self.movies.iter().map(|m| m.backdrop().to_string()))
             .filter(|url| !self.thumbs.contains_key(url))
             .collect();
@@ -859,65 +926,77 @@ impl MoviesServer {
 
     // MARK: Views
 
-    /// The row above the library: search (when there are movies), an update that's ready,
-    /// and Settings.
     fn top_row(&self, with_search: bool, cx: &mut Context<Self>) -> Div {
+        let searching = !self.search.read(cx).value().trim().is_empty();
+        let update_ready = matches!(self.update, UpdateState::Ready { .. });
         title_bar()
+            .child(
+                h_flex()
+                    .gap_2()
+                    .font_bold()
+                    .text_lg()
+                    .child(img(self.mark.clone()).size(px(27.)))
+                    .when(!update_ready || !with_search, |d| d.child("MovieStream")),
+            )
+            .child(drag_area())
             .when(with_search, |row| {
                 row.child(
                     h_flex()
-                        .w(px(280.))
+                        .p(px(3.))
+                        .rounded_full()
+                        .bg(white().opacity(0.07))
+                        .children([(false, "Home"), (true, "Library")].into_iter().map(
+                            |(library, label)| {
+                                segment(label, !searching && self.library == library).on_click(
+                                    cx.listener(move |this, _, window, cx| {
+                                        this.library = library;
+                                        this.filter = Filter::All;
+                                        this.search.update(cx, |input, cx| {
+                                            input.set_value("", window, cx)
+                                        });
+                                        this.browse_scroll.scroll_to_item(0);
+                                        cx.notify();
+                                    }),
+                                )
+                            },
+                        )),
+                )
+                .child(drag_area())
+                .child(
+                    h_flex()
+                        .w(px(if update_ready { 148. } else { 200. }))
                         .h(px(34.))
                         .px_2()
                         .rounded_full()
                         .border_1()
-                        .border_color(white().opacity(0.16))
-                        .bg(white().opacity(0.08))
-                        .child(Input::new(&self.search).appearance(false)),
-                )
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(match self.movies.len() {
-                            1 => "1 movie".to_string(),
-                            n => format!("{n} movies"),
-                        }),
+                        .border_color(white().opacity(0.1))
+                        .bg(white().opacity(0.065))
+                        .child(
+                            Input::new(&self.search)
+                                .appearance(false)
+                                .cleanable(true)
+                                .prefix(Icon::new(IconName::Search).size_4()),
+                        ),
                 )
             })
-            .child(drag_area())
-            .when_some(
-                match &self.update {
-                    UpdateState::Ready { version, .. } => Some(version.clone()),
-                    _ => None,
-                },
-                |row, version| {
-                    row.child(
-                        glass_button(
-                            "restart-update",
-                            format!("Restart to Update to {version}"),
-                            Glass::Go,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| this.restart_to_update(cx))),
-                    )
-                },
-            )
-            .when(!self.running() && self.busy.is_none(), |row| {
+            .when(update_ready, |row| {
                 row.child(
-                    div()
-                        .text_sm()
-                        .text_color(cx.theme().warning)
-                        .child("Not sharing"),
+                    glass_button("restart-update", "Restart to Update", Glass::Go)
+                        .on_click(cx.listener(|this, _, _, cx| this.restart_to_update(cx))),
                 )
             })
             .child(
-                glass_button("settings", "Settings", Glass::Plain).on_click(cx.listener(
-                    |this, _, _, cx| {
+                circle("settings", IconName::Settings)
+                    .aria_label("Settings")
+                    .tooltip(|window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new("Settings (⌘,)")
+                            .build(window, cx)
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| {
                         this.show_settings = true;
                         this.log_scroll.scroll_to_bottom();
                         cx.notify();
-                    },
-                )),
+                    })),
             )
     }
 
@@ -1089,18 +1168,21 @@ impl MoviesServer {
             .min_h_0()
             .child(
                 title_bar()
-                    .child(glass_button("back", "‹ All Movies", Glass::Plain).on_click(
-                        cx.listener(|this, _, _, cx| {
-                            this.show_settings = false;
-                            cx.notify();
-                        }),
-                    ))
-                    .child(div().text_xl().font_bold().child("Settings"))
+                    .child(
+                        glass_button("back", "‹ Back", Glass::Plain).on_click(cx.listener(
+                            |this, _, _, cx| {
+                                this.show_settings = false;
+                                cx.notify();
+                            },
+                        )),
+                    )
+                    .child(div().text_lg().font_bold().child("Settings"))
                     .child(drag_area()),
             )
             .child(
                 v_flex()
                     .id("settings")
+                    .items_center()
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
@@ -1109,7 +1191,9 @@ impl MoviesServer {
                     .pb_8()
                     .child(
                         v_flex()
+                            .w_full()
                             .max_w(px(760.))
+                            .flex_none()
                             .gap_5()
                             .child(sharing)
                             .child(folder)
@@ -1119,80 +1203,246 @@ impl MoviesServer {
             )
     }
 
-    fn render_empty(
+    fn welcome(
         &self,
         title: &str,
         detail: &str,
         button: Option<Stateful<Div>>,
-        cx: &App,
-    ) -> Div {
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         v_flex()
+            .relative()
             .flex_1()
-            .items_center()
-            .justify_center()
-            .gap_2()
-            .p_8()
-            .child(div().text_lg().font_semibold().child(title.to_string()))
+            .overflow_hidden()
             .child(
-                div()
-                    .max_w(px(420.))
-                    .text_center()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(detail.to_string()),
+                img(self.horizon.clone())
+                    .absolute()
+                    .size_full()
+                    .object_fit(ObjectFit::Cover),
             )
-            .children(button.map(|b| div().mt_2().child(b)))
+            .child(legibility())
+            .child(self.top_row(false, cx))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .justify_center()
+                    .items_start()
+                    .pl(px(64.))
+                    .pb(px(58.))
+                    .gap_4()
+                    .child(
+                        div()
+                            .text_size(px(46.))
+                            .font_bold()
+                            .child(title.to_string()),
+                    )
+                    .child(
+                        div()
+                            .max_w(px(395.))
+                            .text_lg()
+                            .text_color(white().opacity(0.8))
+                            .child(detail.to_string()),
+                    )
+                    .children(button.map(|b| div().mt_3().child(b.h(px(44.)).px_6().text_base()))),
+            )
+            .into_any_element()
+    }
+
+    fn picks(&self) -> Vec<&Movie> {
+        let mut picks: Vec<_> = self.movies.iter().collect();
+        picks.sort_by_key(|m| std::cmp::Reverse((m.playable(), m.backdrop_url.is_some(), m.added)));
+        picks.truncate(5);
+        picks
+    }
+
+    fn spotlight(&self, height: f32, inset: f32, cx: &mut Context<Self>) -> Div {
+        let picks = self.picks();
+        let count = picks.len();
+        let index = self.featured % count;
+        let movie = picks[index];
+        let details = metadata(movie);
+        let image = self
+            .image(movie.backdrop())
+            .unwrap_or_else(|| self.horizon.clone());
+        div()
+            .relative()
+            .h(px(height))
+            .flex_none()
+            .overflow_hidden()
+            .child(
+                img(image)
+                    .absolute()
+                    .size_full()
+                    .object_fit(ObjectFit::Cover),
+            )
+            .child(legibility())
+            .child(div().absolute().size_full().bg(linear_gradient(
+                180.,
+                linear_color_stop(transparent_black(), 0.53),
+                linear_color_stop(CANVAS, 1.),
+            )))
+            .child(
+                v_flex()
+                    .absolute()
+                    .left(px(inset))
+                    .bottom_8()
+                    .w(relative(0.56))
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .font_semibold()
+                            .text_color(white().opacity(0.76))
+                            .child("F E A T U R E D"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(46.))
+                            .line_height(px(50.))
+                            .font_bold()
+                            .line_clamp(2)
+                            .child(movie.title.clone()),
+                    )
+                    .when(!details.is_empty(), |d| {
+                        d.child(div().font_medium().text_sm().child(details))
+                    })
+                    .when_some(
+                        movie.overview.clone().filter(|_| height >= 335.),
+                        |d, text| {
+                            d.child(
+                                div()
+                                    .max_w(px(490.))
+                                    .text_color(white().opacity(0.8))
+                                    .line_clamp(2)
+                                    .child(text),
+                            )
+                        },
+                    )
+                    .child(
+                        h_flex()
+                            .gap_3()
+                            .pt_3()
+                            .when(movie.playable(), |row| {
+                                let m = movie.clone();
+                                let start = m.resume_at();
+                                row.child(
+                                    glass_button(
+                                        "feature-play",
+                                        if start.is_some() {
+                                            "▶  Resume"
+                                        } else {
+                                            "▶  Play"
+                                        },
+                                        Glass::Prominent,
+                                    )
+                                    .h(px(42.))
+                                    .px_6()
+                                    .text_base()
+                                    .font_semibold()
+                                    .on_click(cx.listener(
+                                        move |this, _, _, cx| {
+                                            this.play(&m, start.unwrap_or(0.), cx)
+                                        },
+                                    )),
+                                )
+                            })
+                            .child(
+                                glass_button("feature-details", "More Info", Glass::Plain)
+                                    .h(px(42.))
+                                    .px_5()
+                                    .text_base()
+                                    .on_click(self.open(&movie.id, cx)),
+                            ),
+                    ),
+            )
+            .when(count > 1, |d| {
+                d.child(
+                    h_flex()
+                        .absolute()
+                        .bottom_8()
+                        .right(px(inset))
+                        .gap_2()
+                        .child(h_flex().gap(px(6.)).mr_3().children((0..count).map(|i| {
+                            div()
+                                .h(px(6.))
+                                .rounded_full()
+                                .w(px(if i == index { 20. } else { 6. }))
+                                .bg(white().opacity(if i == index { 1. } else { 0.4 }))
+                        })))
+                        .children(
+                            [
+                                ("prev", IconName::ChevronLeft, count - 1),
+                                ("next", IconName::ChevronRight, 1),
+                            ]
+                            .into_iter()
+                            .map(|(id, icon, step)| {
+                                circle(id, icon)
+                                    .aria_label(if id == "next" {
+                                        "Next movie"
+                                    } else {
+                                        "Previous movie"
+                                    })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.featured = (index + step) % count;
+                                        cx.notify();
+                                    }))
+                            }),
+                        ),
+                )
+            })
     }
 
     fn render_library(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         if self.settings.folder.is_none() {
-            let empty = self.render_empty(
-                "Choose your movies folder",
-                "Pick the folder that holds your movies. Apple TVs on your network can then play them.",
+            return self.welcome(
+                "Your home cinema",
+                "Choose a folder to watch movies on this Mac and share them with Apple TV \
+                 and browsers on your network.",
                 Some(
                     glass_button("choose", "Choose Folder…", Glass::Prominent)
                         .on_click(cx.listener(|this, _, _, cx| this.choose_folder(cx))),
                 ),
                 cx,
             );
-            return v_flex()
-                .flex_1()
-                .child(self.top_row(false, cx))
-                .child(empty)
-                .into_any_element();
         }
         if !self.running() || !self.loaded {
-            let starting = self.busy.is_some() || self.running();
-            let (title, detail) = if starting {
-                ("Starting…", "Reading your movies folder.")
-            } else {
-                (
-                    "Not sharing",
-                    "Start sharing to make your movies available on your network and manage them here.",
-                )
-            };
-            let start = (!starting && self.binary.is_some()).then(|| {
-                glass_button("start", "Start Sharing", Glass::Prominent)
-                    .on_click(cx.listener(|this, _, _, cx| this.start_server(cx)))
-            });
-            let empty = self.render_empty(title, detail, start, cx);
-            return v_flex()
-                .flex_1()
-                .child(self.top_row(false, cx))
-                .child(empty)
-                .into_any_element();
-        }
-        if self.movies.is_empty() {
-            let empty = self.render_empty(
-                "No movies yet",
-                "Copy movie files into the folder; they show up here within half a minute.",
-                None,
+            if self.busy.is_some() || self.running() {
+                return self.welcome(
+                    self.busy.unwrap_or("Opening library…"),
+                    "Updating your movie library.",
+                    None,
+                    cx,
+                );
+            }
+            if self.binary.is_none() {
+                return self.welcome(
+                    "Server unavailable",
+                    "Open Settings and check the server log for setup instructions.",
+                    None,
+                    cx,
+                );
+            }
+            return self.welcome(
+                "Sharing is off",
+                "Start sharing to open your library and make it available on your network.",
+                Some(
+                    glass_button("start", "Start Sharing", Glass::Prominent)
+                        .on_click(cx.listener(|this, _, _, cx| this.start_server(cx))),
+                ),
                 cx,
             );
-            return v_flex()
-                .flex_1()
-                .child(self.top_row(false, cx))
-                .child(empty)
-                .into_any_element();
+        }
+        if self.movies.is_empty() {
+            let folder = self.settings.folder.clone().unwrap();
+            return self.welcome(
+                "Your library is empty",
+                "Add videos to your shared folder. They’ll appear here automatically.",
+                Some(
+                    glass_button("open-folder", "Open Folder", Glass::Prominent)
+                        .on_click(move |_, _, cx| cx.open_with_system(&folder)),
+                ),
+                cx,
+            );
         }
         if let Some(movie) = self
             .selected
@@ -1202,32 +1452,89 @@ impl MoviesServer {
             return self.render_details(movie, window, cx).into_any_element();
         }
 
-        let query = self.search.read(cx).value().to_lowercase();
+        let query = self.search.read(cx).value().trim().to_lowercase();
+        let width = f32::from(window.viewport_size().width);
+        let inset = (width * 0.028).clamp(20., 40.);
+        let available = width - 2. * inset;
+        let columns = ((available + CARD_GAP) / (MIN_POSTER + CARD_GAP))
+            .floor()
+            .max(1.) as u16;
+        let poster = (available + CARD_GAP) / f32::from(columns) - CARD_GAP;
         let mut page = v_flex()
             .id("browse")
+            .track_scroll(&self.browse_scroll)
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .px_8()
-            .pt_4()
-            .pb_6()
-            .gap_8();
+            .restrict_scroll_to_axis()
+            .pb_8()
+            .gap_6();
 
-        if !query.is_empty() {
-            let found: Vec<&Movie> = self
+        if self.library || !query.is_empty() {
+            let found: Vec<_> = self
                 .movies
                 .iter()
                 .filter(|m| {
-                    m.title.to_lowercase().contains(&query)
-                        || m.file.to_lowercase().contains(&query)
+                    if query.is_empty() {
+                        self.filter.matches(m)
+                    } else {
+                        m.title.to_lowercase().contains(&query)
+                            || m.file.to_lowercase().contains(&query)
+                            || m.genres.iter().any(|g| g.to_lowercase().contains(&query))
+                    }
                 })
                 .collect();
-            page = page.child(if found.is_empty() {
-                self.render_empty("Nothing found", "No movie matches that search.", None, cx)
-                    .into_any_element()
+            let header = h_flex()
+                .justify_between()
+                .px(px(inset))
+                .pt_6()
+                .child(
+                    h_flex()
+                        .gap_3()
+                        .child(div().text_3xl().font_bold().child(if query.is_empty() {
+                            "Library"
+                        } else {
+                            "Search Results"
+                        }))
+                        .child(
+                            div()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(found.len().to_string()),
+                        ),
+                )
+                .when(query.is_empty(), |row| {
+                    row.child(
+                        h_flex().gap_1().children(
+                            [
+                                (Filter::All, "All"),
+                                (Filter::Unwatched, "Unwatched"),
+                                (Filter::Continuing, "In Progress"),
+                                (Filter::Watched, "Watched"),
+                            ]
+                            .into_iter()
+                            .map(|(filter, label)| {
+                                segment(label, self.filter == filter).on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        this.filter = filter;
+                                        cx.notify();
+                                    },
+                                ))
+                            }),
+                        ),
+                    )
+                });
+            page = page.child(header).child(if found.is_empty() {
+                div()
+                    .pt_16()
+                    .text_center()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(if query.is_empty() {
+                        "No movies in this category."
+                    } else {
+                        "No matches. Try a different title, file name or genre."
+                    })
             } else {
-                self.section("Results", self.grid(found, cx).into_any_element())
-                    .into_any_element()
+                self.grid(found, columns, cx).mx(px(inset))
             });
             return v_flex()
                 .flex_1()
@@ -1237,6 +1544,11 @@ impl MoviesServer {
                 .into_any_element();
         }
 
+        page = page.child(self.spotlight(
+            (f32::from(window.viewport_size().height) * 0.48).clamp(280., 520.),
+            inset,
+            cx,
+        ));
         let mut continuing: Vec<&Movie> = self
             .movies
             .iter()
@@ -1245,65 +1557,134 @@ impl MoviesServer {
         continuing.sort_by_key(|m| std::cmp::Reverse(m.watched_at.unwrap_or(0)));
         if !continuing.is_empty() {
             let row = self.shelf(
-                "continue",
+                "Continue Watching",
+                &self.continue_scroll,
+                WIDE_W,
                 continuing
                     .into_iter()
                     .map(|m| self.wide_card(m, cx).into_any_element())
                     .collect(),
             );
-            page = page.child(self.section("Continue Watching", row.into_any_element()));
+            page = page.child(row.mx(px(inset)));
         }
         if self.movies.len() > 8 {
             let mut recent: Vec<&Movie> = self.movies.iter().collect();
             recent.sort_by_key(|m| std::cmp::Reverse(m.added));
             let row = self.shelf(
-                "recent",
+                "Recently Added",
+                &self.recent_scroll,
+                poster,
                 recent
                     .into_iter()
                     .take(12)
-                    .map(|m| self.poster_card(m, "recent", cx).into_any_element())
+                    .map(|m| {
+                        self.poster_card(m, "recent", cx)
+                            .w(px(poster))
+                            .into_any_element()
+                    })
                     .collect(),
             );
-            page = page.child(self.section("Recently Added", row.into_any_element()));
+            page = page.child(row.mx(px(inset)));
         }
-        let all = self.grid(self.movies.iter().collect(), cx);
+        let all = self.grid(self.movies.iter().collect(), columns, cx);
         v_flex()
             .flex_1()
             .min_h_0()
             .child(self.top_row(true, cx))
-            .child(page.child(self.section("All Movies", all.into_any_element())))
+            .child(
+                page.child(
+                    self.section("All Movies", all.into_any_element(), None)
+                        .mx(px(inset)),
+                ),
+            )
             .into_any_element()
     }
 
-    fn section(&self, title: &str, content: AnyElement) -> Div {
+    fn section(&self, title: &str, content: AnyElement, arrows: Option<Div>) -> Div {
         v_flex()
+            .flex_none()
             .gap_3()
-            .child(div().text_xl().font_bold().child(title.to_string()))
+            .child(
+                h_flex()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_size(px(23.))
+                            .font_bold()
+                            .child(title.to_string()),
+                    )
+                    .children(arrows),
+            )
             .child(content)
     }
 
     /// A row that scrolls sideways, like the TV's.
-    fn shelf(&self, id: &'static str, cards: Vec<AnyElement>) -> Stateful<Div> {
-        h_flex()
-            .id(id)
-            .gap_6()
+    fn shelf(
+        &self,
+        title: &'static str,
+        scroll: &ScrollHandle,
+        width: f32,
+        cards: Vec<AnyElement>,
+    ) -> Div {
+        let row = h_flex()
+            .id(title)
+            .gap(px(CARD_GAP))
             .items_start()
             .overflow_x_scroll()
+            .restrict_scroll_to_axis()
+            .track_scroll(scroll)
             .pb_2()
-            .children(cards)
+            .children(cards);
+        let arrows = (scroll.max_offset().x > px(0.)).then(|| {
+            h_flex().gap_2().children(
+                [
+                    ("Previous", IconName::ChevronLeft, 1.),
+                    ("Next", IconName::ChevronRight, -1.),
+                ]
+                .into_iter()
+                .map(|(name, icon, dir)| {
+                    let handle = scroll.clone();
+                    let enabled = if dir > 0. {
+                        handle.offset().x < px(0.)
+                    } else {
+                        -handle.offset().x < handle.max_offset().x
+                    };
+                    circle(SharedString::from(format!("{title}-{name}")), icon)
+                        .aria_label(format!("{name} in {title}"))
+                        .size(px(30.))
+                        .when(!enabled, |b| b.opacity(0.35).cursor_default())
+                        .when(enabled, |b| {
+                            b.on_click(move |_, window, _| {
+                                let step = width + CARD_GAP;
+                                let count = (f32::from(handle.bounds().size.width) / step)
+                                    .floor()
+                                    .max(1.);
+                                let x = handle.offset().x + px(dir * count * step);
+                                handle.set_offset(point(
+                                    x.clamp(-handle.max_offset().x, px(0.)),
+                                    px(0.),
+                                ));
+                                window.refresh();
+                            })
+                        })
+                }),
+            )
+        });
+        self.section(title, row.into_any_element(), arrows)
     }
 
-    fn grid(&self, movies: Vec<&Movie>, cx: &mut Context<Self>) -> Div {
-        h_flex()
-            .flex_wrap()
+    fn grid(&self, movies: Vec<&Movie>, columns: u16, cx: &mut Context<Self>) -> Div {
+        // Let a short library fill one row without making a lone result window-sized.
+        let columns = usize::from(columns).min(movies.len()).max(1) as u16;
+        div()
+            .grid()
+            .grid_cols(columns)
+            .max_w(px(f32::from(columns) * (MAX_POSTER + CARD_GAP) - CARD_GAP))
+            .flex_none()
             .items_start()
-            .gap_x_6()
+            .gap_x(px(CARD_GAP))
             .gap_y_6()
-            .children(
-                movies
-                    .into_iter()
-                    .map(|m| self.poster_card(m, "all", cx).into_any_element()),
-            )
+            .children(movies.into_iter().map(|m| self.poster_card(m, "all", cx)))
     }
 
     fn image(&self, url: &str) -> Option<Arc<Image>> {
@@ -1313,17 +1694,21 @@ impl MoviesServer {
         }
     }
 
-    /// A picture that fills `w`×`h`. Without TMDB's picture it's a frame from the video with
-    /// the title on it, as on the TV. Shows progress and a checkmark once watched.
-    fn artwork(&self, movie: &Movie, url: &str, w: f32, h: f32) -> Div {
+    /// Fill the card at the artwork's aspect ratio, with a video frame as fallback.
+    fn artwork(&self, movie: &Movie, wide: bool) -> Div {
+        let url = if wide {
+            movie.backdrop()
+        } else {
+            movie.poster()
+        };
         let from_tmdb =
             Some(url) == movie.poster_url.as_deref() || Some(url) == movie.backdrop_url.as_deref();
         let image = self.image(url);
-        let titled = !from_tmdb || image.is_none();
+        let titled = (!from_tmdb && !wide) || image.is_none();
         div()
             .relative()
-            .w(px(w))
-            .h(px(h))
+            .w_full()
+            .aspect_ratio(if wide { 16. / 9. } else { 2. / 3. })
             .flex_none()
             .rounded_xl()
             .overflow_hidden()
@@ -1335,17 +1720,24 @@ impl MoviesServer {
             .when_some(image, |d, image| {
                 d.child(
                     img(image)
+                        .rounded_xl()
                         .absolute()
                         .size_full()
                         .object_fit(ObjectFit::Cover),
                 )
             })
             .when(titled, |d| {
-                d.child(div().absolute().size_full().bg(linear_gradient(
-                    180.,
-                    linear_color_stop(transparent_black(), 0.45),
-                    linear_color_stop(black().opacity(0.85), 1.),
-                )))
+                d.child(
+                    div()
+                        .absolute()
+                        .rounded_xl()
+                        .size_full()
+                        .bg(linear_gradient(
+                            180.,
+                            linear_color_stop(transparent_black(), 0.45),
+                            linear_color_stop(black().opacity(0.85), 1.),
+                        )),
+                )
                 .child(
                     div()
                         .absolute()
@@ -1360,7 +1752,7 @@ impl MoviesServer {
                         }))
                         .text_color(white())
                         .font_semibold()
-                        .when(w >= 300., |d| d.text_lg())
+                        .when(wide, |d| d.text_lg())
                         .line_clamp(3)
                         .child(movie.title.clone()),
                 )
@@ -1407,7 +1799,7 @@ impl MoviesServer {
         })
     }
 
-    fn poster_card(&self, movie: &Movie, list: &str, cx: &mut Context<Self>) -> impl IntoElement {
+    fn poster_card(&self, movie: &Movie, list: &str, cx: &mut Context<Self>) -> Stateful<Div> {
         let muted = cx.theme().muted_foreground;
         let subtitle = match movie.resume_at() {
             Some(_) => watch_state(movie),
@@ -1415,10 +1807,12 @@ impl MoviesServer {
         };
         v_flex()
             .id(SharedString::from(format!("{list}-{}", movie.id)))
-            .w(px(POSTER_W))
+            .min_w_0()
             .flex_none()
             .gap_1p5()
             .cursor_pointer()
+            .role(Role::Button)
+            .aria_label(movie.title.clone())
             .on_click(self.open(&movie.id, cx))
             .child(
                 div()
@@ -1427,7 +1821,7 @@ impl MoviesServer {
                     .border_color(transparent_black())
                     .shadow_lg()
                     .hover(|d| d.border_color(white().opacity(0.9)))
-                    .child(self.artwork(movie, movie.poster(), POSTER_W - 4., POSTER_H)),
+                    .child(self.artwork(movie, false)),
             )
             .child(
                 v_flex()
@@ -1451,6 +1845,8 @@ impl MoviesServer {
             .flex_none()
             .gap_1p5()
             .cursor_pointer()
+            .role(Role::Button)
+            .aria_label(movie.title.clone())
             .on_click(self.open(&movie.id, cx))
             .child(
                 div()
@@ -1459,7 +1855,7 @@ impl MoviesServer {
                     .border_color(transparent_black())
                     .shadow_lg()
                     .hover(|d| d.border_color(white().opacity(0.9)))
-                    .child(self.artwork(movie, movie.backdrop(), WIDE_W - 4., WIDE_H)),
+                    .child(self.artwork(movie, true)),
             )
             .child(
                 v_flex()
@@ -1485,31 +1881,14 @@ impl MoviesServer {
     fn render_details(
         &self,
         movie: &Movie,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let theme = cx.theme();
-        let background = theme.background;
+        let background = CANVAS;
+        let compact = window.viewport_size().height < px(620.);
         let soft = white().opacity(0.75);
         let path = self.movie_path(movie);
-        let details = [
-            year_and_length(movie),
-            movie
-                .genres
-                .iter()
-                .take(3)
-                .cloned()
-                .collect::<Vec<_>>()
-                .join(", "),
-            movie
-                .rating
-                .map(|r| format!("★ {r:.1}"))
-                .unwrap_or_default(),
-        ]
-        .into_iter()
-        .filter(|s| !s.is_empty())
-        .collect::<Vec<_>>()
-        .join(" · ");
+        let details = metadata(movie);
         let watched = movie.watched && movie.resume_at().is_none();
 
         div()
@@ -1517,27 +1896,24 @@ impl MoviesServer {
             .flex_1()
             .min_h_0()
             .overflow_hidden()
-            .when_some(self.image(movie.backdrop()), |d, image| {
-                d.child(img(image).absolute().size_full().object_fit(ObjectFit::Cover))
-            })
+            .child(
+                img(self.image(movie.backdrop()).unwrap_or_else(|| self.horizon.clone()))
+                    .absolute().size_full().object_fit(ObjectFit::Cover),
+            )
             // Darker toward the bottom and the left, where the text is.
             .child(div().absolute().size_full().bg(linear_gradient(
                 180.,
                 linear_color_stop(transparent_black(), 0.25),
                 linear_color_stop(background, 1.),
             )))
-            .child(div().absolute().size_full().bg(linear_gradient(
-                90.,
-                linear_color_stop(background.opacity(0.85), 0.),
-                linear_color_stop(transparent_black(), 0.65),
-            )))
+            .child(legibility())
             .child(
                 title_bar()
                     .absolute()
                     .top_0()
                     .left_0()
                     .right_0()
-                    .child(glass_button("back", "‹ All Movies", Glass::Plain).on_click(
+                    .child(glass_button("back", "‹ Back", Glass::Plain).on_click(
                         cx.listener(|this, _, _, cx| {
                             this.selected = None;
                             cx.notify();
@@ -1557,7 +1933,7 @@ impl MoviesServer {
                     .text_color(white())
                     .child(
                         div()
-                            .text_3xl()
+                            .text_size(px(40.)).line_height(px(44.))
                             .font_bold()
                             .line_clamp(2)
                             .child(movie.title.clone()),
@@ -1565,11 +1941,11 @@ impl MoviesServer {
                     .when(!details.is_empty(), |col| {
                         col.child(div().text_color(soft).child(details))
                     })
-                    .when_some(movie.tagline.clone().filter(|t| !t.is_empty()), |col, t| {
-                        col.child(div().italic().text_color(soft).child(t))
+                    .when_some(movie.tagline.clone().filter(|t| !compact && !t.is_empty()), |col, t| {
+                        col.child(div().italic().line_clamp(1).text_color(soft).child(t))
                     })
                     .when_some(movie.overview.clone().filter(|o| !o.is_empty()), |col, o| {
-                        col.child(div().text_sm().line_clamp(5).child(o))
+                        col.child(div().text_sm().line_clamp(if compact { 2 } else { 5 }).child(o))
                     })
                     .map(|col| match movie.watched_fraction() {
                         Some(fraction) => col.child(
@@ -1681,7 +2057,7 @@ impl Render for MoviesServer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         v_flex()
             .size_full()
-            .bg(TINT)
+            .bg(if self.show_settings { TINT } else { CANVAS })
             .text_color(cx.theme().foreground)
             .child(if self.show_settings {
                 self.render_settings(cx).into_any_element()
@@ -1725,8 +2101,11 @@ fn glass_button(
             linear_color_stop(white().opacity(bottom), 1.),
         )
     };
+    let label = label.into();
     let button = div()
         .id(id.into())
+        .role(Role::Button)
+        .aria_label(label.clone())
         .flex()
         .flex_none()
         .items_center()
@@ -1739,7 +2118,7 @@ fn glass_button(
         .font_medium()
         .cursor_pointer()
         .shadow_sm()
-        .child(label.into());
+        .child(label);
     match kind {
         Glass::Plain | Glass::Destructive => button
             .bg(sheen(0.17, 0.07))
@@ -1808,10 +2187,10 @@ fn drag_area() -> Div {
         })
 }
 
-const POSTER_W: f32 = 164.;
-const POSTER_H: f32 = 240.;
 const WIDE_W: f32 = 324.;
-const WIDE_H: f32 = 180.;
+const MIN_POSTER: f32 = 155.;
+const MAX_POSTER: f32 = 260.;
+const CARD_GAP: f32 = 20.;
 
 /// A thin white bar, as on the TV.
 fn progress_bar(fraction: f32) -> Div {
@@ -1876,4 +2255,76 @@ fn display_path(path: &Path) -> String {
         Some(rest) => format!("~/{}", rest.display()),
         None => path.display().to_string(),
     }
+}
+
+const CANVAS: Hsla = Hsla {
+    h: 0.62,
+    s: 0.12,
+    l: 0.048,
+    a: 1.,
+};
+
+fn legibility() -> Div {
+    div().absolute().size_full().bg(linear_gradient(
+        90.,
+        linear_color_stop(black().opacity(0.78), 0.),
+        linear_color_stop(transparent_black(), 0.75),
+    ))
+}
+
+fn circle(id: impl Into<ElementId>, icon: IconName) -> Stateful<Div> {
+    h_flex()
+        .id(id.into())
+        .role(Role::Button)
+        .size(px(36.))
+        .flex_none()
+        .justify_center()
+        .rounded_full()
+        .bg(white().opacity(0.1))
+        .border_1()
+        .border_color(white().opacity(0.12))
+        .cursor_pointer()
+        .hover(|d| d.bg(white().opacity(0.2)))
+        .active(|d| d.bg(white().opacity(0.3)))
+        .child(Icon::new(icon).size(px(18.)))
+}
+
+fn segment(label: &'static str, selected: bool) -> Stateful<Div> {
+    h_flex()
+        .id(label)
+        .role(Role::Button)
+        .aria_label(label)
+        .px_4()
+        .h(px(30.))
+        .rounded_full()
+        .cursor_pointer()
+        .text_sm()
+        .font_semibold()
+        .child(label)
+        .when(selected, |d| d.bg(white().opacity(0.17)))
+        .when(!selected, |d| {
+            d.text_color(white().opacity(0.7))
+                .hover(|d| d.bg(white().opacity(0.08)))
+        })
+}
+
+fn metadata(movie: &Movie) -> String {
+    [
+        year_and_length(movie),
+        movie
+            .genres
+            .iter()
+            .take(3)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(", "),
+        movie
+            .rating
+            .map(|r| format!("★ {r:.1}"))
+            .unwrap_or_default(),
+    ]
+    .into_iter()
+    .filter(|s| !s.is_empty())
+    .collect::<Vec<_>>()
+    .join(" · ")
 }

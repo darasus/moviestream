@@ -12,7 +12,10 @@ targets:
   Movies:
     type: application
     platform: tvOS
-    sources: [Movies]
+    sources:
+      - Movies
+      - path: ../server/web/horizon.jpg
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.moviestream.tv

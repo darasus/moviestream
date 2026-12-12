@@ -27,12 +27,12 @@ struct MovieDetailView: View {
             LinearGradient(colors: [.black.opacity(0.7), .clear], startPoint: .leading, endPoint: .center)
                 .ignoresSafeArea()
 
-            VStack(alignment: .leading, spacing: 28) {
+            VStack(alignment: .leading, spacing: 22) {
                 Text(movie.title)
-                    .font(.system(size: 76, weight: .bold))
-                    .lineLimit(2)
+                    .font(.system(size: 82, weight: .bold))
+                    .lineLimit(2).minimumScaleFactor(0.6)
                 Text(movie.fullDetails)
-                    .font(.title3)
+                    .font(.callout.weight(.medium))
                     .foregroundStyle(.white.opacity(0.75))
                 if let tagline = movie.tagline, !tagline.isEmpty {
                     Text(tagline).font(.headline).italic()
@@ -70,12 +70,12 @@ struct MovieDetailView: View {
     private var actions: some View {
         switch movie.status {
         case .ready:
-            HStack(spacing: 30) {
+            HStack(spacing: 26) {
                 if let resumeAt {
                     Button {
                         playback = Playback(start: resumeAt)
                     } label: {
-                        Label("Resume from \(formatTimestamp(resumeAt))", systemImage: "play.fill")
+                        Label("Resume · \(formatTimestamp(resumeAt))", systemImage: "play.fill")
                     }
                     Button {
                         model.clearProgress(movie.id)
@@ -101,7 +101,7 @@ struct MovieDetailView: View {
                     Button {
                         model.markWatched(movie.id)
                     } label: {
-                        Label("Mark as Watched", systemImage: "checkmark")
+                        Label("Mark Watched", systemImage: "checkmark")
                     }
                 }
             }

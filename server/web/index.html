@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0b0e">
+  <title>MovieStream · {{.Name}}</title>
+  <link rel="icon" type="image/svg+xml" href="/web/mark.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="/web/touch-icon.png">
+  <link rel="stylesheet" href="/web/library.css">
+  <script defer src="/web/library.js"></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M5 4a1.6 1.6 0 0 1 2.4-1.4l14 8a1.6 1.6 0 0 1 0 2.8l-14 8A1.6 1.6 0 0 1 5 20Z"/></symbol>
+    <symbol id="search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 16v-5m0-4v.3"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="prev" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+    <symbol id="restart" viewBox="0 0 24 24"><path d="M4 10a8.5 8.5 0 1 1 1 7M4 4v6h6"/></symbol>
+  </svg>
+  <header>
+    <a class="brand" href="/"><img src="/web/mark.svg" alt="" width="31">MovieStream</a>
+    <nav aria-label="Browse" class="glass" hidden>
+      <button id="home" aria-pressed="true">Home</button>
+      <button id="library" aria-pressed="false">Library</button>
+    </nav>
+    <div class="tools">
+      <button id="find" hidden class="glass circle" aria-label="Search movies" aria-expanded="false"><svg><use href="#search"/></svg></button>
+      <span class="server glass" title="{{.Name}}"><span>{{.Name}}</span></span>
+    </div>
+  </header>
+  <main>
+    <div id="searchbar" hidden>
+      <svg><use href="#search"/></svg>
+      <input type="search" id="query" aria-label="Search movies" placeholder="Search by title, genre or file name" autocomplete="off">
+      <button id="cancel">Cancel</button>
+    </div>
+    <section id="feature" hidden aria-label="Featured movies">
+      <div id="spotlight" aria-live="polite"></div>
+      <div id="pager">
+        <div id="dots" aria-hidden="true"></div>
+        <button id="previous" class="circle glass" aria-label="Previous movie"><svg><use href="#prev"/></svg></button>
+        <button id="forward" class="circle glass" aria-label="Next movie"><svg><use href="#next"/></svg></button>
+      </div>
+    </section>
+    <div id="welcome" class="horizon">
+      <h1>Opening library…</h1>
+      <p></p>
+      <button id="reload" class="primary" hidden>Try Again</button>
+    </div>
+    <div id="browse" hidden>
+      <div id="heading">
+        <h1>Library</h1>
+        <select id="filter" aria-label="Watch status">
+          <option value="all">All Movies</option>
+          <option value="new">Unwatched</option>
+          <option value="progress">In Progress</option>
+          <option value="watched">Watched</option>
+        </select>
+      </div>
+      <div id="shelves"></div>
+    </div>
+  </main>
+  <footer id="credit" hidden>Movie details and pictures from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.</footer>
+  <dialog id="details" aria-labelledby="movie-title">
+    <button class="dismiss circle glass" aria-label="Close details" autofocus><svg><use href="#close"/></svg></button>
+    <article></article>
+  </dialog>
+  <dialog id="player" aria-label="Movie player">
+    <button class="dismiss circle glass" aria-label="Close player"><svg><use href="#close"/></svg></button>
+    <video controls playsinline></video>
+    <p role="alert" hidden>This browser couldn’t play the movie. Check the connection or try another browser.</p>
+  </dialog>
+  <div id="notice" role="status" hidden></div>
+</body>
+</html>
