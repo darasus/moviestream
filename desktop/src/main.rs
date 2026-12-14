@@ -1,6 +1,7 @@
 //! MovieStream: a Mac app that runs the moviestream server and manages the movie files.
 
 mod api;
+mod controls;
 mod files;
 mod menu_bar;
 mod player;
@@ -101,6 +102,7 @@ fn main() {
                         this.show_window(cx);
                         this.show_settings = false;
                         this.selected = None;
+                        this.autoplay = None;
                         let search = this.search.clone();
                         let window = this.window;
                         cx.defer(move |cx| {
@@ -116,6 +118,8 @@ fn main() {
                 with_view(cx, |this, cx| {
                     this.show_window(cx);
                     this.show_settings = true;
+                    this.autoplay = None;
+                    this.storage_action("", cx);
                     this.log_scroll.scroll_to_bottom();
                     cx.notify();
                 })
@@ -166,6 +170,7 @@ struct Playing {
     id: String,
     window: PlayerWindow,
     last_saved: Instant,
+    last_position: Option<f64>,
 }
 
 #[derive(Clone, Copy, PartialEq, Default)]
@@ -211,6 +216,8 @@ struct MoviesServer {
     loaded: bool,
     fetching: bool,
     selected: Option<String>,
+    autoplay: Option<String>,
+    storage: controls::StoragePanel,
     select_file_after_scan: Option<String>,
     search: Entity<InputState>,
     thumbs: HashMap<String, Thumb>,
@@ -237,6 +244,9 @@ impl MoviesServer {
         let subscriptions = vec![
             cx.observe_window_visibility(window, |this, visibility, _, cx| {
                 this.visible = visibility.is_visible();
+                if !this.visible {
+                    this.autoplay = None;
+                }
                 if this.visible && this.running() {
                     this.refresh(false, cx);
                 }
@@ -328,6 +338,8 @@ impl MoviesServer {
             loaded: false,
             fetching: false,
             selected: None,
+            autoplay: None,
+            storage: Default::default(),
             select_file_after_scan: None,
             search,
             thumbs: HashMap::new(),
@@ -395,6 +407,7 @@ impl MoviesServer {
         else {
             return;
         };
+        self.storage = Default::default();
         let old = self.server.take();
         let (port, log) = (self.settings.port, self.log.clone());
         self.busy = Some("Starting…");
@@ -427,6 +440,7 @@ impl MoviesServer {
         let Some(server) = self.server.take() else {
             return;
         };
+        self.autoplay = None;
         self.busy = Some("Stopping…");
         self.movies.clear();
         self.loaded = false;
@@ -448,6 +462,15 @@ impl MoviesServer {
     /// Runs every second: notices a crashed server, refreshes the list and the log.
     fn tick(&mut self, cx: &mut Context<Self>) {
         self.tick_player(cx);
+        if self.show_settings
+            && self.visible
+            && self
+                .storage
+                .checked
+                .is_none_or(|t| t.elapsed() >= Duration::from_secs(10))
+        {
+            self.storage_action("", cx);
+        }
         if let Some(server) = self.server.as_mut()
             && let Some(why) = server.exited()
         {
@@ -510,6 +533,19 @@ impl MoviesServer {
             match movies.iter().find(|m| m.file == file) {
                 Some(m) => self.selected = Some(m.id.clone()),
                 None => self.select_file_after_scan = Some(file),
+            }
+        }
+        if let Some(id) = &self.autoplay {
+            match movies
+                .iter()
+                .find(|m| &m.id == id && self.selected.as_ref() == Some(id))
+            {
+                Some(m) if m.playable() => {
+                    self.autoplay = None;
+                    self.play(m, m.resume_at().unwrap_or_default(), cx);
+                }
+                Some(m) if m.status != "failed" => {}
+                _ => self.autoplay = None,
             }
         }
         self.movies = movies;
@@ -728,6 +764,7 @@ impl MoviesServer {
                 this.movies.clear();
                 this.thumbs.clear();
                 this.selected = None;
+                this.autoplay = None;
                 this.start_server(cx);
             })
             .ok();
@@ -761,6 +798,7 @@ impl MoviesServer {
                     id: movie.id.clone(),
                     window,
                     last_saved: Instant::now(),
+                    last_position: None,
                 })
             }
             None => self
@@ -803,7 +841,10 @@ impl MoviesServer {
         let open = playing.window.is_open();
         if !open || playing.last_saved.elapsed() >= Duration::from_secs(10) {
             playing.last_saved = Instant::now();
-            if let Some((at, duration)) = playing.window.position() {
+            if let Some((at, duration)) = playing.window.position()
+                && playing.last_position != Some(at)
+            {
+                playing.last_position = Some(at);
                 let id = playing.id.clone();
                 self.save_progress(id, at, duration, cx);
             }
@@ -957,6 +998,7 @@ impl MoviesServer {
                     this.log
                         .push(format!("Moved {} to the Trash", path.display()));
                     this.selected = None;
+                    this.autoplay = None;
                     this.refresh(true, cx);
                 }
                 Err(e) => window.push_notification(
@@ -1039,6 +1081,8 @@ impl MoviesServer {
                     })
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.show_settings = true;
+                        this.autoplay = None;
+                        this.storage_action("", cx);
                         this.log_scroll.scroll_to_bottom();
                         cx.notify();
                     })),
@@ -1127,6 +1171,51 @@ impl MoviesServer {
                 ),
             );
 
+        let storage = card("Converted Copies")
+            .when(!self.running(), |col| {
+                col.child(note("Start sharing to manage storage.".into()))
+            })
+            .when(self.running(), |col| {
+                col.when_some(self.storage.info.as_ref(), |col, info| {
+                    let bytes = info.bytes as f64;
+                    let size = if bytes >= 1e9 {
+                        format!("{:.2} GB", bytes / 1e9)
+                    } else {
+                        format!("{:.1} MB", bytes / 1e6)
+                    };
+                    let description = "Turn off automatic preparation for this folder to save \
+                                       disk space. Choose a movie to prepare it on demand.";
+                    let toggle = Switch::new("automatic")
+                        .checked(info.automatic)
+                        .disabled(self.storage.busy)
+                        .label("Prepare automatically")
+                        .on_click(cx.listener(|this, on: &bool, _, cx| {
+                            this.storage_action(if *on { "automatic" } else { "on-demand" }, cx)
+                        }));
+                    let clear = glass_button("clear-copies", "Clear Unused Copies…", Glass::Plain)
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.confirm_cleanup(window, cx)),
+                        );
+                    col.child(div().font_medium().child(format!(
+                        "{size} · {} cached copies across all folders",
+                        info.copies
+                    )))
+                    .child(note(description.into()))
+                    .child(
+                        h_flex()
+                            .flex_wrap()
+                            .gap_3()
+                            .child(toggle)
+                            .when(info.copies > 0 && !self.storage.busy, |row| {
+                                row.child(clear)
+                            }),
+                    )
+                })
+                .when(self.storage.busy, |col| {
+                    col.child(note("Checking storage…".into()))
+                })
+                .when_some(self.storage.error.clone(), |col, e| col.child(note(e)))
+            });
         let update_text = match &self.update {
             UpdateState::Disabled(why) => {
                 let mut chars = why.chars();
@@ -1238,6 +1327,7 @@ impl MoviesServer {
                             .gap_5()
                             .child(sharing)
                             .child(folder)
+                            .child(storage)
                             .child(updates)
                             .child(log),
                     ),
@@ -1957,6 +2047,7 @@ impl MoviesServer {
                     .child(glass_button("back", "‹ Back", Glass::Plain).on_click(
                         cx.listener(|this, _, _, cx| {
                             this.selected = None;
+                            this.autoplay = None;
                             cx.notify();
                         }),
                     ))
@@ -2001,22 +2092,38 @@ impl MoviesServer {
                         None => col,
                     })
                     .when(!movie.playable(), |col| {
-                        col.child(div().text_sm().text_color(soft).child(
-                            if movie.status == "failed" {
-                                "This file can't be played.".to_string()
-                            } else {
-                                format!(
-                                    "Getting this movie ready to play… {}%",
-                                    (movie.progress * 100.0).round()
-                                )
-                            },
-                        ))
+                        col.child(div().text_sm().text_color(soft).child(movie.preparation_status()))
                     })
                     .child(
                         h_flex()
                             .pt_2()
                             .gap_2()
                             .flex_wrap()
+                            .when(!movie.playable(), |row| {
+                                let id = movie.id.clone();
+                                let waiting = self.autoplay.as_ref() == Some(&id);
+                                let failed = movie.status == "failed";
+                                let label = if waiting {
+                                    "Cancel Autoplay"
+                                } else if failed {
+                                    "Try Again"
+                                } else {
+                                    "Play When Ready"
+                                };
+                                let can_promote = movie.queue_position.unwrap_or(0) > 1;
+                                row.child(glass_button("prepare-play", label, Glass::Prominent)
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.prepare(id.clone(), !failed, window, cx)
+                                    })))
+                                .when(!waiting && (movie.status == "needs_prep" || can_promote), |row| {
+                                    let id = movie.id.clone();
+                                    let label = if can_promote { "Prepare Next" } else { "Prepare Movie" };
+                                    row.child(glass_button("prepare", label, Glass::Plain)
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.prepare(id.clone(), false, window, cx)
+                                        })))
+                                })
+                            })
                             .when(movie.playable(), |row| {
                                 let resume = movie.resume_at();
                                 let label = match resume {
@@ -2065,6 +2172,10 @@ impl MoviesServer {
                         h_flex()
                             .gap_2()
                             .flex_wrap()
+                            .child(glass_button("match", "Fix Match…", Glass::Plain).on_click({
+                                let movie = movie.clone();
+                                cx.listener(move |this, _, window, cx| this.open_match(&movie, window, cx))
+                            }))
                             .child(glass_button("rename", "Rename…", Glass::Plain).on_click({
                                 let movie = movie.clone();
                                 cx.listener(move |this, _, window, cx| {

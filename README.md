@@ -27,7 +27,7 @@ On Mac, press <kbd>⌘</kbd> + <kbd>F</kbd> to search. In a browser, press <kbd>
 
 1. **Prepare your Mac.** On an Apple Silicon Mac, install FFmpeg with `brew install ffmpeg`.
 2. **Share a folder.** Open [MovieStream.dmg](https://github.com/darasus/moviestream/releases/latest/download/MovieStream.dmg), drag MovieStream to Applications, then launch it and choose your movies folder. Allow incoming connections if macOS asks.
-3. **Choose a screen.** Keep your Mac awake while you watch. You can close the MovieStream window and keep streaming.
+3. **Choose a screen.** You can close the MovieStream window and keep streaming. Leave your Mac running and connected to the network.
 
 | Where to watch | How to connect |
 | --- | --- |
@@ -43,6 +43,15 @@ On Mac, press <kbd>⌘</kbd> + <kbd>F</kbd> to search. In a browser, press <kbd>
 - **Posters and details** come from [TMDB](https://www.themoviedb.org). Use a title and year like `The.Matrix.1999.1080p.mkv` for better matches. If a movie isn't recognized, MovieStream uses its file name and a frame from the video.
 - **Subtitles and surround sound** work through the player's track menus. MovieStream prepares incompatible files in the background and keeps the originals intact.
 
+### Playback and library controls
+
+- **Play When Ready** on Mac, Apple TV or the web moves a movie to the front of the queue. The current conversion finishes first. Keep the details open to start playback automatically or choose **Cancel Autoplay** to prepare without playing. Some browsers require a final click on **Play**.
+- **Preparation status** shows the queue position, then a percentage and an estimated time remaining once the conversion has made progress. **Try Again** retries a failed preparation. Opening a queued movie on Apple TV also prioritizes it.
+- **Mac sleep** is delayed during playback and for about 90 seconds after the last stream or playback update. The display can sleep. Keep the laptop lid open and avoid putting the Mac to sleep manually.
+- **Settings → Converted Copies** on Mac shows storage across all folders. Turn off **Prepare automatically** for the selected folder to prepare movies on demand. **Clear Unused Copies** also switches this folder to on-demand mode. It removes idle conversions across folders, preserving active streams, ongoing conversions, originals and history.
+- **Fix Match…** in Mac movie details lets you search TMDB by title and choose the correct release. Select **Restore Automatic Match** to undo a correction. Search requires a TMDB key. A poster beside the movie still takes precedence.
+- **Watch history** follows a rename within the same library. Replacing the video, changing its modification time or choosing a different library root can give it a new identity. On upgrade, open your usual movies folder first so old history can be matched by relative path and runtime.
+
 <details>
 <summary><strong>Custom posters, subtitles and conversion</strong></summary>
 
@@ -50,7 +59,7 @@ Put `Movie.jpg` or `Movie-poster.jpg` beside `Movie.mkv` to override the downloa
 
 After a file stops changing for a minute, FFmpeg prepares an MP4 if needed. It copies compatible video and audio tracks directly, including those inside MKV or AVI files. It converts DTS and TrueHD audio to Dolby Digital Plus and incompatible video such as Xvid or 10-bit H.264 to H.264, using hardware encoding on Mac.
 
-The cached copy can take about as much space as the original and stays until you delete it. Playback supports HTTP byte ranges so you can seek without downloading the whole movie.
+The cached copy can take about as much space as the original. Playback supports HTTP byte ranges so you can seek without downloading the whole movie.
 
 </details>
 
@@ -65,7 +74,7 @@ Open **Settings** with <kbd>⌘</kbd> + <kbd>,</kbd> to change the movies folder
 
 Release builds check for updates at launch and every six hours. Downloaded updates install when you quit or choose **Restart to Update**. Turn off scheduled checks in Settings and use **Check for Updates** whenever you like.
 
-Builds from source also include playback in the Mac app with full screen, Picture in Picture, AirPlay and track selection. When TMDB lists a trailer, it opens in a window on Mac or in the browser, and in the YouTube app on Apple TV.
+The Mac app supports playback with full screen, Picture in Picture, AirPlay and track selection. When TMDB lists a trailer, it opens in a window on Mac or in the browser, and in the YouTube app on Apple TV.
 
 </details>
 
@@ -90,7 +99,7 @@ Open [localhost:8765](http://localhost:8765) on that computer or use the network
 | `-name "Living Room Mac"` | Server name shown on Apple TV |
 | `-prepare-all=false` | Prepare incompatible files on first use instead of in the background |
 | `-cache <folder>` | Converted copies, thumbnails and TMDB pictures. Defaults to `~/Library/Caches/moviestream` on macOS. |
-| `-data <folder>` | Watch history. Defaults to `~/Library/Application Support/moviestream` on macOS. |
+| `-data <folder>` | Watch history, manual matches and preparation preferences. Defaults to `~/Library/Application Support/moviestream` on macOS. |
 
 Set the `TMDB_TOKEN` environment variable to supply or override the built-in TMDB key. Without a key, MovieStream uses file names and video frames.
 

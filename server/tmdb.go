@@ -120,6 +120,12 @@ func (t *TMDB) Lookup(title string, year int) (*Meta, error) {
 	if err != nil {
 		return nil, err
 	}
+	t.pictures(m)
+	t.save(title, year, m)
+	return m, nil
+}
+
+func (t *TMDB) pictures(m *Meta) {
 	m.Fetched = time.Now()
 	if !m.NotFound {
 		// Pictures are nice to have: a failed download leaves the movie with its video frame.
@@ -130,8 +136,6 @@ func (t *TMDB) Lookup(title string, year int) (*Meta, error) {
 			m.Backdrop = t.download("w1280", m.Backdrop, fmt.Sprintf("%d-backdrop", m.TMDBID))
 		}
 	}
-	t.save(title, year, m)
-	return m, nil
 }
 
 func (t *TMDB) save(title string, year int, m *Meta) {
@@ -202,6 +206,10 @@ func (t *TMDB) find(title string, year int) (*Meta, error) {
 		return &Meta{NotFound: true}, nil
 	}
 
+	return t.details(best.ID)
+}
+
+func (t *TMDB) details(id int) (*Meta, error) {
 	var d struct {
 		ID          int     `json:"id"`
 		Title       string  `json:"title"`
@@ -219,7 +227,7 @@ func (t *TMDB) find(title string, year int) (*Meta, error) {
 		Videos videoList `json:"videos"`
 	}
 	q := url.Values{"append_to_response": {"videos"}}
-	if err := t.get(fmt.Sprintf("/movie/%d", best.ID), q, &d); err != nil {
+	if err := t.get(fmt.Sprintf("/movie/%d", id), q, &d); err != nil {
 		return nil, err
 	}
 	m := &Meta{
@@ -358,11 +366,11 @@ func (t *TMDB) download(size, path, name string) string {
 		log.Printf("TMDB picture %s: %s", path, resp.Status)
 		return ""
 	}
-	tmp := dst + ".tmp"
-	f, err := os.Create(tmp)
+	f, err := os.CreateTemp(t.dir, "picture-*.tmp")
 	if err != nil {
 		return ""
 	}
+	tmp := f.Name()
 	_, err = io.Copy(f, io.LimitReader(resp.Body, 20<<20))
 	if cerr := f.Close(); err == nil {
 		err = cerr
@@ -401,7 +409,7 @@ func (l *Library) MetaWorker() {
 				}
 				l.mu.Lock()
 				for _, id := range q.ids {
-					if mv, ok := l.movies[id]; ok && needsMeta(mv.Meta) {
+					if mv, ok := l.movies[id]; ok && !mv.Manual && strings.EqualFold(mv.Title, q.title) && mv.Year == q.year && needsMeta(mv.Meta) {
 						mv.Meta = m
 					}
 				}
@@ -429,7 +437,7 @@ func (l *Library) needingMeta() []metaQuery {
 	defer l.mu.Unlock()
 	byKey := map[string]*metaQuery{}
 	for id, m := range l.movies {
-		if !needsMeta(m.Meta) || m.Title == "" {
+		if m.Manual || !needsMeta(m.Meta) || m.Title == "" {
 			continue
 		}
 		k := metaKey(m.Title, m.Year)

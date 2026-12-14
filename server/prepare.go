@@ -15,6 +15,14 @@ import (
 // Prepare puts a movie at the front of the conversion queue.
 func (l *Library) Prepare(id string) (MovieView, error) {
 	l.mu.Lock()
+	failed := l.movies[id]
+	reprobe := failed != nil && failed.Status == StatusFailed && (failed.Probe == nil || failed.Probe.video() == nil)
+	l.mu.Unlock()
+	if reprobe {
+		l.scan(id)
+	}
+
+	l.mu.Lock()
 	defer l.mu.Unlock()
 	m, ok := l.movies[id]
 	if !ok {
@@ -28,6 +36,7 @@ func (l *Library) Prepare(id string) (MovieView, error) {
 		m.Status, m.Err, m.Progress = StatusQueued, "", 0
 		fallthrough
 	case StatusQueued:
+		m.Requested = true
 		q := []string{id}
 		for _, other := range l.queue {
 			if other != id {
@@ -35,9 +44,19 @@ func (l *Library) Prepare(id string) (MovieView, error) {
 			}
 		}
 		l.queue = q
+		l.numberQueue()
 		l.signal()
 	}
 	return l.view(m), nil
+}
+
+// Call with l.mu held, after changing queue order.
+func (l *Library) numberQueue() {
+	for i, id := range l.queue {
+		if m := l.movies[id]; m != nil {
+			m.QueuePosition = i + 1
+		}
+	}
 }
 
 // PrepareWorker converts queued movies one at a time.
@@ -58,6 +77,9 @@ func (l *Library) nextQueued() *Movie {
 		id := l.queue[0]
 		l.queue = l.queue[1:]
 		if m, ok := l.movies[id]; ok && m.Status == StatusQueued {
+			l.numberQueue()
+			m.Requested = false
+			m.Started = time.Now()
 			m.Status, m.Progress = StatusPreparing, 0
 			return m
 		}
@@ -75,9 +97,14 @@ func (l *Library) prepare(m *Movie) {
 	err := l.runFFmpeg(m, prepareArgs(m, partial, false))
 	if err != nil && needsVideoTranscode(m.Probe.video()) && !l.replaced(m) {
 		log.Printf("Hardware video encoder failed (%v); trying the software one", err)
+		l.mu.Lock()
+		m.Progress, m.Started = 0, time.Now()
+		l.mu.Unlock()
 		err = l.runFFmpeg(m, prepareArgs(m, partial, true))
 	}
-	if l.replaced(m) {
+	l.mu.Lock()
+	if l.movies[m.ID] != m {
+		l.mu.Unlock()
 		// The file changed or went away meanwhile; the next scan converts the new version.
 		_ = os.Remove(partial)
 		log.Printf("Stopped preparing %q: the file changed", m.Title)
@@ -87,10 +114,12 @@ func (l *Library) prepare(m *Movie) {
 		err = os.Rename(partial, final)
 	}
 
-	l.mu.Lock()
 	if err != nil {
 		_ = os.Remove(partial)
-		m.Status, m.Err = StatusFailed, err.Error()
+		m.Status, m.Err = StatusFailed, "Conversion failed. Check free disk space and the file, then try again. See the Mac server log for details."
+		if strings.Contains(strings.ToLower(err.Error()), "no space left") {
+			m.Err = "Not enough disk space. Clear converted copies in Settings on the Mac and try again."
+		}
 	} else {
 		m.Status, m.Progress = StatusReady, 1
 	}

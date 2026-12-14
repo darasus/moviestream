@@ -14,6 +14,7 @@ let featured = 0;
 let library = false;
 let selected = null;
 let playing = null;
+let playWhenReady = null;
 let timer, noticeTimer, lastSaved;
 let request = 0;
 let saving = Promise.resolve();
@@ -57,8 +58,12 @@ function metadata(m, full = false) {
 function status(m) {
   switch (m.status) {
     case 'ready': return m.position && m.duration > m.position ? duration(m.duration - m.position) + ' left' : metadata(m);
-    case 'preparing': return 'Preparing · ' + Math.round(100 * m.progress) + '%';
-    case 'queued': return 'Waiting to prepare';
+    case 'preparing': {
+      const seconds = m.remainingSeconds;
+      const eta = seconds ? ' · About ' + (seconds < 60 ? seconds + ' sec' : duration(seconds)) + ' left' : '';
+      return 'Preparing · ' + Math.round(100 * m.progress) + '%' + eta;
+    }
+    case 'queued': return m.queuePosition ? 'Queue position · ' + m.queuePosition : 'Waiting to prepare';
     case 'failed': return 'Preparation failed';
     default: return 'Needs preparation';
   }
@@ -322,10 +327,30 @@ async function update(m, path, method, data) {
   }
 }
 
+async function prepare(m, autoplay) {
+  const intent = {id:m.id};
+  if (autoplay) {
+    playWhenReady = intent;
+    showDetails(m.id);
+  }
+  try {
+    await api('/' + m.id + '/prepare', {method:'POST'});
+    await load();
+  } catch {
+    if (playWhenReady === intent) playWhenReady = null;
+    if (details.open && selected === m.id) {
+      showDetails(m.id);
+      report('Couldn’t start preparation. Check your connection and try again.');
+    }
+  }
+}
+
 function showDetails(id) {
   const m = movies.find(item => item.id === id);
   if (!m) { details.close(); return; }
   selected = id;
+  if (playWhenReady?.id !== id || m.status === 'failed') playWhenReady = null;
+  const startNow = playWhenReady && m.status === 'ready';
   const article = $('article');
   const focusIndex = Array.from(article.querySelectorAll('.actions > *')).indexOf(document.activeElement);
   const title = element('h1', '', m.title);
@@ -339,9 +364,16 @@ function showDetails(id) {
       saving = saving.then(() => update(m, 'progress', 'DELETE'));
       play(m, 0);
     }, 'restart'));
-  } else if (m.status === 'needs_prep' || m.status === 'failed') {
+  } else if (m.status === 'failed') {
     if (m.error) article.append(element('p', '', m.error));
-    actions.append(button(m.status === 'failed' ? 'Try Again' : 'Prepare Movie', () => update(m, 'prepare', 'POST'), 'restart', 'primary'));
+    actions.append(button('Try Again', () => prepare(m, false), 'restart', 'primary'));
+  } else if (playWhenReady) {
+    actions.append(button('Cancel Autoplay', () => { playWhenReady = null; showDetails(id); }, 'close'));
+  } else {
+    actions.append(button('Play When Ready', () => prepare(m, true), 'play', 'primary'));
+    if (m.status === 'needs_prep' || (m.status === 'queued' && m.queuePosition > 1)) {
+      actions.append(button(m.status === 'queued' ? 'Prepare Next' : 'Prepare Movie', () => prepare(m, false), 'restart'));
+    }
   }
   if (m.trailerURL) {
     const trailer = element('a', 'glass', 'Trailer');
@@ -358,6 +390,10 @@ function showDetails(id) {
   error.setAttribute('role','alert');
   article.append(actions, error);
   if (m.overview) article.append(element('p', 'overview', m.overview));
+  if (startNow && details.open) {
+    playWhenReady = null;
+    play(m);
+  }
   if (!details.open) {
     details.showModal();
     details.scrollTop = 0;
@@ -386,6 +422,10 @@ function play(m, start = m.position) {
   video.src = m.streamURL + (start ? '#t=' + Math.floor(start) : '');
   player.showModal();
   video.play().catch(error => {
+    if (error.name === 'NotAllowedError' && playing === m) {
+      player.close();
+      report('Ready to watch. Press Play to start in this browser.');
+    }
     if (error.name === 'NotSupportedError') $('#player p').hidden = false;
   });
 }
@@ -404,7 +444,7 @@ player.onclose = async () => {
   await saving;
   await load();
 };
-details.onclose = () => { selected = null; };
+details.onclose = () => { selected = null; playWhenReady = null; };
 for (const modal of [details, player]) {
   modal.querySelector('.dismiss').onclick = () => modal.close();
   modal.onclick = e => { if (e.target === modal) modal.close(); };

@@ -4,6 +4,9 @@ struct MovieDetailView: View {
     @EnvironmentObject private var model: AppModel
     @State var movie: Movie
     @State private var playback: Playback?
+    @State private var playWhenReady = false
+    @State private var request = 0
+    @State private var preparationError: String?
     @State private var needsYouTube = false
     @Environment(\.openURL) private var openURL
 
@@ -56,7 +59,8 @@ struct MovieDetailView: View {
             .shadow(color: .black.opacity(0.5), radius: 8)
             .padding(.bottom, 30)
         }
-        .task(id: movie.id) { await followPreparation(start: true) }
+        .task(id: request) { await followPreparation() }
+        .onDisappear { playWhenReady = false }
         .fullScreenCover(item: $playback) { playback in
             if let api = model.api {
                 PlayerView(url: api.url(movie.streamURL), movie: movie, startAt: playback.start,
@@ -107,22 +111,28 @@ struct MovieDetailView: View {
             }
         case .needsPrep, .queued, .preparing:
             VStack(alignment: .leading, spacing: 16) {
-                Text(movie.status == .preparing
-                     ? "Getting this movie ready for Apple TV… \(Int(movie.progress * 100))%"
-                     : "Waiting to get this movie ready…")
+                Text(movie.preparationStatus)
                 ProgressView(value: movie.progress)
                     .frame(width: 800)
-                Text("Its format has to be converted once. After that it plays right away.")
-                    .font(.callout)
-                    .foregroundStyle(.white.opacity(0.75))
-                trailerButton
+                if let preparationError {
+                    Text(preparationError).font(.callout)
+                    Button("Try Again") { request += 1 }
+                } else {
+                    HStack(spacing: 26) {
+                        Button(playWhenReady ? "Cancel Autoplay" : "Play When Ready") {
+                            playWhenReady.toggle()
+                            if playWhenReady { request += 1 }
+                        }
+                        trailerButton
+                    }
+                }
             }
         case .failed:
             VStack(alignment: .leading, spacing: 20) {
-                Text("Can't play this file: \(movie.error ?? "unknown error")")
+                Text(preparationError ?? movie.error ?? "Can’t play this file.")
                     .foregroundStyle(.red)
                 Button("Try Again") {
-                    Task { await followPreparation(start: true) }
+                    request += 1
                 }
             }
         }
@@ -148,17 +158,31 @@ struct MovieDetailView: View {
     }
 
     /// Asks the server to prepare the movie if needed and keeps the progress up to date.
-    private func followPreparation(start: Bool) async {
-        guard let api = model.api else { return }
-        if start, movie.status == .needsPrep || movie.status == .failed,
-           let updated = try? await api.prepare(movie.id) {
-            apply(updated)
-        }
-        while !Task.isCancelled, [.needsPrep, .queued, .preparing].contains(movie.status) {
-            try? await Task.sleep(for: .seconds(1))
-            if let updated = try? await api.movie(movie.id) {
+    private func followPreparation() async {
+        guard let api = model.api, movie.status != .ready else { return }
+        preparationError = nil
+        do {
+            // Opening a queued movie promotes it, without interrupting the
+            // conversion already running. A failed file needs an explicit retry.
+            if movie.status == .needsPrep || movie.status == .queued || (movie.status == .failed && request > 0) {
+                let updated = try await api.prepare(movie.id)
+                try Task.checkCancellation()
                 apply(updated)
             }
+            while [.needsPrep, .queued, .preparing].contains(movie.status) {
+                try await Task.sleep(for: .seconds(1))
+                let updated = try await api.movie(movie.id)
+                try Task.checkCancellation()
+                apply(updated)
+            }
+            if movie.status == .ready && playWhenReady {
+                playback = Playback(start: resumeAt ?? 0)
+            }
+            playWhenReady = false
+        } catch {
+            guard !Task.isCancelled else { return }
+            playWhenReady = false
+            preparationError = "Can’t reach the movie. Check that the Mac is still sharing."
         }
     }
 
