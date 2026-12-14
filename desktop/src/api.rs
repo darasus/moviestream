@@ -22,6 +22,13 @@ pub struct Movie {
     /// How far converting has got, from 0 to 1.
     #[serde(default)]
     pub progress: f64,
+    pub error: Option<String>,
+    #[serde(rename = "queuePosition")]
+    pub queue_position: Option<u32>,
+    #[serde(rename = "remainingSeconds")]
+    pub remaining: Option<u64>,
+    #[serde(default, rename = "manualMatch")]
+    pub manual_match: bool,
     #[serde(default, rename = "streamURL")]
     pub stream_url: String,
     /// A page that plays the movie's YouTube trailer, if TMDB has one.
@@ -64,6 +71,28 @@ impl Movie {
         (self.duration > 0.0).then(|| (at / self.duration).clamp(0.0, 1.0) as f32)
     }
 
+    pub fn preparation_status(&self) -> String {
+        match self.status.as_str() {
+            "queued" => self.queue_position.map_or_else(
+                || "Waiting to prepare…".into(),
+                |n| format!("Queue position · {n}"),
+            ),
+            "preparing" => {
+                let eta = match self.remaining {
+                    Some(n) if n < 60 => format!(" · About {n} sec left"),
+                    Some(n) => format!(" · About {} min left", n.div_ceil(60)),
+                    None => String::new(),
+                };
+                format!("Preparing · {:.0}%{eta}", self.progress * 100.0)
+            }
+            "failed" => self
+                .error
+                .clone()
+                .unwrap_or_else(|| "Preparation failed. Check the server log in Settings.".into()),
+            _ => "This movie needs to be prepared before playback.".into(),
+        }
+    }
+
     pub fn playable(&self) -> bool {
         self.status == "ready"
     }
@@ -84,13 +113,7 @@ pub fn url(port: u16, path: &str) -> String {
 }
 
 fn get_json<T: for<'de> Deserialize<'de>>(port: u16, path: &str) -> Result<T, String> {
-    let body = ureq::get(url(port, path))
-        .call()
-        .map_err(|e| e.to_string())?
-        .body_mut()
-        .read_to_string()
-        .map_err(|e| e.to_string())?;
-    serde_json::from_str(&body).map_err(|e| e.to_string())
+    decode(ureq::get(url(port, path)).call())
 }
 
 pub fn movies(port: u16) -> Result<Vec<Movie>, String> {
@@ -138,4 +161,68 @@ pub fn bytes(port: u16, path: &str) -> Result<Vec<u8>, String> {
         .limit(20 * 1024 * 1024)
         .read_to_vec()
         .map_err(|e| e.to_string())
+}
+
+pub fn prepare(port: u16, id: &str) -> Result<(), String> {
+    ureq::post(url(port, &format!("/api/movies/{id}/prepare")))
+        .send_empty()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+#[derive(Deserialize)]
+pub struct Storage {
+    pub bytes: u64,
+    pub copies: usize,
+    pub automatic: bool,
+}
+
+pub fn storage(port: u16, action: &str) -> Result<Storage, String> {
+    let path = url(port, "/api/storage");
+    let response = if action.is_empty() {
+        ureq::get(path).header("X-MovieStream-Desktop", "1").call()
+    } else {
+        ureq::post(path)
+            .header("X-MovieStream-Desktop", "1")
+            .query("action", action)
+            .send_empty()
+    };
+    decode(response)
+}
+
+#[derive(Deserialize)]
+pub struct Match {
+    pub id: u64,
+    pub title: String,
+    #[serde(default)]
+    pub release_date: String,
+}
+
+pub fn matches(port: u16, title: &str) -> Result<Vec<Match>, String> {
+    decode(
+        ureq::get(url(port, "/api/matches"))
+            .header("X-MovieStream-Desktop", "1")
+            .query("title", title)
+            .call(),
+    )
+}
+
+pub fn set_match(port: u16, id: &str, tmdb: u64) -> Result<(), String> {
+    ureq::post(url(port, &format!("/api/movies/{id}/match")))
+        .header("X-MovieStream-Desktop", "1")
+        .query("tmdb", tmdb.to_string())
+        .send_empty()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+fn decode<T: for<'de> Deserialize<'de>>(
+    response: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+) -> Result<T, String> {
+    let body = response
+        .map_err(|e| e.to_string())?
+        .body_mut()
+        .read_to_string()
+        .map_err(|e| e.to_string())?;
+    serde_json::from_str(&body).map_err(|e| e.to_string())
 }

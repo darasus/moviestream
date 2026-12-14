@@ -55,6 +55,9 @@ func (l *Library) SetProgress(id string, position, duration float64) (MovieView,
 	if p == nil {
 		p = &Progress{}
 	}
+	if position >= minResumePosition && duration > 0 && p.Position != position {
+		l.playback.progress(id)
+	}
 	switch {
 	case position < 0 || duration <= 0:
 		return l.view(m), fmt.Errorf("position and duration must be positive")

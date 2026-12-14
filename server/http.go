@@ -17,6 +17,10 @@ import (
 
 func newHandler(lib *Library, name string) http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/matches", localOnly(lib.searchHandler))
+	mux.HandleFunc("POST /api/movies/{id}/match", localOnly(lib.matchHandler))
+	mux.HandleFunc("GET /api/storage", localOnly(lib.storageHandler))
+	mux.HandleFunc("POST /api/storage", localOnly(lib.storageHandler))
 	mux.Handle("GET /web/", http.FileServerFS(browserAssets))
 
 	mux.HandleFunc("GET /api/info", func(w http.ResponseWriter, r *http.Request) {
@@ -86,7 +90,8 @@ func newHandler(lib *Library, name string) http.Handler {
 
 	var playLog playLogger
 	mux.HandleFunc("GET /stream/{id}", func(w http.ResponseWriter, r *http.Request) {
-		path, m, err := lib.StreamFile(r.PathValue("id"))
+		id := r.PathValue("id")
+		path, m, release, err := lib.streamFile(id, r.Method == http.MethodGet)
 		switch {
 		case errors.Is(err, errNotFound):
 			http.NotFound(w, r)
@@ -94,6 +99,9 @@ func newHandler(lib *Library, name string) http.Handler {
 		case path == "":
 			writeJSON(w, http.StatusConflict, map[string]any{"error": "not ready yet", "status": m.Status})
 			return
+		}
+		if release != nil {
+			defer release()
 		}
 		f, err := os.Open(path)
 		if err != nil {

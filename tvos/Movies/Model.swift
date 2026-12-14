@@ -17,6 +17,8 @@ struct Movie: Codable, Identifiable, Hashable {
     let added: Double
     let status: Status
     let progress: Double
+    let queuePosition: Int?
+    let remainingSeconds: Int?
     let error: String?
     let streamURL: String
     let thumbURL: String
@@ -35,6 +37,15 @@ struct Movie: Codable, Identifiable, Hashable {
     var position: Double?
     var watched: Bool?
     var watchedAt: Double?
+
+    var preparationStatus: String {
+        if status == .queued, let queuePosition { return "Queue position · \(queuePosition)" }
+        guard status == .preparing else { return "Waiting to prepare…" }
+        let percent = "Preparing · \(Int(progress * 100))%"
+        guard let seconds = remainingSeconds else { return percent }
+        let eta = seconds < 60 ? "\(seconds) sec" : formatDuration(Double(seconds))
+        return "\(percent) · About \(eta) left"
+    }
 
     var details: String {
         [year.map(String.init), duration > 0 ? formatDuration(duration) : nil]
