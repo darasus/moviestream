@@ -2,6 +2,7 @@
 
 mod api;
 mod files;
+mod menu_bar;
 mod player;
 mod server;
 mod settings;
@@ -41,6 +42,7 @@ actions!(
     movies_server,
     [
         FindMovie,
+        CloseWindow,
         Quit,
         OpenSettings,
         CheckForUpdates,
@@ -76,8 +78,9 @@ fn set_menus(auto_update: bool, cx: &mut App) {
 }
 
 fn main() {
-    gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
+    let app = gpui_kit::application();
+    app.on_reopen(|cx| with_view(cx, MoviesServer::show_window));
+    app.with_assets(gpui_kit::assets::Assets)
         .run(|cx: &mut App| {
             gpui_kit::init(cx);
             // Dark like the Apple TV app, whatever the Mac's appearance.
@@ -88,12 +91,14 @@ fn main() {
 
             cx.bind_keys([
                 KeyBinding::new("cmd-f", FindMovie, None),
+                KeyBinding::new("cmd-w", CloseWindow, None),
                 KeyBinding::new("cmd-q", Quit, None),
                 KeyBinding::new("cmd-,", OpenSettings, None),
             ]);
             cx.on_action(|_: &FindMovie, cx| {
                 with_view(cx, |this, cx| {
                     if this.running() && !this.movies.is_empty() {
+                        this.show_window(cx);
                         this.show_settings = false;
                         this.selected = None;
                         let search = this.search.clone();
@@ -109,6 +114,7 @@ fn main() {
             });
             cx.on_action(|_: &OpenSettings, cx| {
                 with_view(cx, |this, cx| {
+                    this.show_window(cx);
                     this.show_settings = true;
                     this.log_scroll.scroll_to_bottom();
                     cx.notify();
@@ -125,13 +131,6 @@ fn main() {
                 with_view(cx, |this, cx| this.restart_to_update(cx))
             });
             set_menus(Settings::load().auto_update, cx);
-            // Closing the window quits, which also stops the server.
-            cx.on_window_closed(|cx, _| {
-                if cx.windows().is_empty() {
-                    cx.quit();
-                }
-            })
-            .detach();
 
             let bounds = Bounds::centered(None, size(px(1120.), px(760.)), cx);
             let options = WindowOptions {
@@ -147,6 +146,7 @@ fn main() {
                 ..Default::default()
             };
             gpui_kit::open_window(options, cx, |window, cx| {
+                menu_bar::keep_running_on_close(window, cx);
                 let view = cx.new(|cx| MoviesServer::new(window, cx));
                 cx.set_global(MainView(view.downgrade()));
                 view
@@ -215,6 +215,8 @@ struct MoviesServer {
     search: Entity<InputState>,
     thumbs: HashMap<String, Thumb>,
     window: AnyWindowHandle,
+    visible: bool,
+    menu_bar: menu_bar::MenuBar,
     /// The running app, when it can update itself (a Developer ID-signed bundle).
     installed: Option<Installed>,
     update: UpdateState,
@@ -233,6 +235,12 @@ impl MoviesServer {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search movies"));
         let subscriptions = vec![
+            cx.observe_window_visibility(window, |this, visibility, _, cx| {
+                this.visible = visibility.is_visible();
+                if this.visible && this.running() {
+                    this.refresh(false, cx);
+                }
+            }),
             cx.subscribe(&search, |this, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     this.browse_scroll.scroll_to_item(0);
@@ -324,6 +332,8 @@ impl MoviesServer {
             search,
             thumbs: HashMap::new(),
             window: window.window_handle(),
+            visible: window.is_visible(),
+            menu_bar: menu_bar::MenuBar::new(cx),
             installed,
             update,
             update_percent: Arc::new(AtomicU8::new(0)),
@@ -334,16 +344,50 @@ impl MoviesServer {
             _subscriptions: subscriptions,
             _poll: poll,
         };
-        if this.settings.folder.is_some() {
+        if this.can_start() {
             this.start_server(cx);
+        } else {
+            this.sharing_changed(cx);
         }
         this
+    }
+
+    fn show_window(&mut self, cx: &mut Context<Self>) {
+        let window = self.window;
+        cx.defer(move |cx| {
+            cx.activate(true);
+            let _ = window.update(cx, |_, window, _| window.activate_window());
+        });
     }
 
     // MARK: Server
 
     fn running(&self) -> bool {
         self.server.is_some()
+    }
+
+    fn can_start(&self) -> bool {
+        self.binary.is_some() && self.settings.folder.is_some() && self.busy.is_none()
+    }
+
+    fn toggle_sharing(&mut self, cx: &mut Context<Self>) {
+        if self.running() {
+            self.stop_server(cx);
+        } else if self.can_start() {
+            self.start_server(cx);
+        }
+    }
+
+    fn open_in_browser(&mut self, cx: &mut Context<Self>) {
+        if self.running() {
+            cx.open_url(&format!("http://localhost:{}", self.settings.port));
+        }
+    }
+
+    fn sharing_changed(&self, cx: &mut Context<Self>) {
+        self.menu_bar
+            .update(self.running(), self.can_start(), self.busy);
+        cx.notify();
     }
 
     fn start_server(&mut self, cx: &mut Context<Self>) {
@@ -355,7 +399,7 @@ impl MoviesServer {
         let (port, log) = (self.settings.port, self.log.clone());
         self.busy = Some("Starting…");
         self.loaded = false;
-        cx.notify();
+        self.sharing_changed(cx);
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
@@ -372,7 +416,7 @@ impl MoviesServer {
                     Ok(process) => this.server = Some(process),
                     Err(e) => this.log.push(e),
                 }
-                cx.notify();
+                this.sharing_changed(cx);
             })
             .ok();
         })
@@ -386,7 +430,7 @@ impl MoviesServer {
         self.busy = Some("Stopping…");
         self.movies.clear();
         self.loaded = false;
-        cx.notify();
+        self.sharing_changed(cx);
         cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .spawn(async move { server.stop() })
@@ -394,7 +438,7 @@ impl MoviesServer {
             this.update(cx, |this, cx| {
                 this.busy = None;
                 this.log.push("Stopped sharing.");
-                cx.notify();
+                this.sharing_changed(cx);
             })
             .ok();
         })
@@ -411,8 +455,9 @@ impl MoviesServer {
             self.server = None;
             self.movies.clear();
             self.loaded = false;
+            self.sharing_changed(cx);
         }
-        if self.running() {
+        if self.visible && self.running() {
             self.refresh(false, cx);
         }
         if self
@@ -1024,7 +1069,12 @@ impl MoviesServer {
             ),
             (None, false) => (muted, "Not sharing".to_string()),
         };
-        let can_start = self.binary.is_some() && self.settings.folder.is_some();
+        let (label, style) = if self.running() {
+            ("Stop Sharing", Glass::Destructive)
+        } else {
+            ("Start Sharing", Glass::Prominent)
+        };
+        let enabled = self.running() || self.can_start();
         let sharing = card("Sharing")
             .child(
                 h_flex()
@@ -1033,33 +1083,24 @@ impl MoviesServer {
                     .child(div().font_medium().child(status)),
             )
             .child(note(
-                "Apple TVs on your network find it by themselves. Phones and laptops can \
-                 open the address in a browser."
+                "Apple TV finds your Mac automatically. Other devices can open the address in a browser. \
+                 Sharing continues when you close the window. You can stop it from the menu bar."
                     .into(),
             ))
             .child(
                 h_flex()
                     .gap_2()
-                    .child(if self.running() {
-                        let idle = self.busy.is_none();
-                        glass_button("toggle", "Stop Sharing", Glass::Destructive)
-                            .when(!idle, |b| b.opacity(0.4))
-                            .when(idle, |b| {
-                                b.on_click(cx.listener(|this, _, _, cx| this.stop_server(cx)))
-                            })
-                    } else {
-                        let ok = can_start && self.busy.is_none();
-                        glass_button("toggle", "Start Sharing", Glass::Prominent)
-                            .when(!ok, |b| b.opacity(0.4))
-                            .when(ok, |b| {
-                                b.on_click(cx.listener(|this, _, _, cx| this.start_server(cx)))
-                            })
-                    })
+                    .child(
+                        glass_button("toggle", label, style)
+                            .when(!enabled, |b| b.opacity(0.4))
+                            .when(enabled, |b| {
+                                b.on_click(cx.listener(|this, _, _, cx| this.toggle_sharing(cx)))
+                            }),
+                    )
                     .when(self.running(), |row| {
-                        let url = format!("http://localhost:{}", self.settings.port);
                         row.child(
                             glass_button("browser", "Open in Browser", Glass::Plain)
-                                .on_click(move |_, _, cx| cx.open_url(&url)),
+                                .on_click(cx.listener(|this, _, _, cx| this.open_in_browser(cx))),
                         )
                     }),
             );

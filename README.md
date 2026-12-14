@@ -27,7 +27,7 @@ On Mac, press <kbd>⌘</kbd> + <kbd>F</kbd> to search. In a browser, press <kbd>
 
 1. **Prepare your Mac.** On an Apple Silicon Mac, install FFmpeg with `brew install ffmpeg`.
 2. **Share a folder.** Open [MovieStream.dmg](https://github.com/darasus/moviestream/releases/latest/download/MovieStream.dmg), drag MovieStream to Applications, then launch it and choose your movies folder. Allow incoming connections if macOS asks.
-3. **Choose a screen.** Leave MovieStream open and your Mac awake while you watch.
+3. **Choose a screen.** Keep your Mac awake while you watch. You can close the MovieStream window and keep streaming.
 
 | Where to watch | How to connect |
 | --- | --- |
@@ -59,7 +59,9 @@ The cached copy can take about as much space as the original and stays until you
 
 Click a poster to see details, reveal the file in Finder, rename it or move it to the Trash. Renaming and trashing also include matching subtitle and poster files.
 
-Open **Settings** with <kbd>⌘</kbd> + <kbd>,</kbd> to change the movies folder, manage sharing, see the server log or check for updates. The server stops when MovieStream exits, even if the app crashes.
+The red close button and <kbd>⌘</kbd> + <kbd>W</kbd> hide the library window. MovieStream keeps running in the background. Click its menu bar icon to show the window, open Settings, watch in a browser, start or stop sharing, or quit. **Quit MovieStream** (<kbd>⌘</kbd> + <kbd>Q</kbd>) stops the server.
+
+Open **Settings** with <kbd>⌘</kbd> + <kbd>,</kbd> to change the movies folder, manage sharing, see the server log or check for updates. The server also stops if the app crashes.
 
 Release builds check for updates at launch and every six hours. Downloaded updates install when you quit or choose **Restart to Update**. Turn off scheduled checks in Settings and use **Check for Updates** whenever you like.
 

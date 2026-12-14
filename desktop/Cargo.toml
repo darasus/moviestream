@@ -1,6 +1,6 @@
 [package]
 name = "moviestream-desktop"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 description = "Mac app that runs the moviestream server and manages the movie library"
 
@@ -19,6 +19,7 @@ objc2-av-kit = "0.3"
 objc2-core-media = "0.3"
 objc2-foundation = { version = "0.3", features = ["block2"] }
 objc2-web-kit = { version = "0.3", features = ["block2"] }
+raw-window-handle = "0.6"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.10.9"
