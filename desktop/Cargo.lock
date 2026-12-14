@@ -4182,7 +4182,7 @@ dependencies = [
 
 [[package]]
 name = "moviestream-desktop"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "block2 0.6.2",
  "dirs 7.0.0",
@@ -4194,6 +4194,7 @@ dependencies = [
  "objc2-core-media",
  "objc2-foundation 0.3.2",
  "objc2-web-kit",
+ "raw-window-handle",
  "serde",
  "serde_json",
  "sha2 0.10.9",
