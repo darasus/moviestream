@@ -58,12 +58,15 @@ type Movie struct {
 	Requested     bool
 	QueuePosition int
 	Err           string
+	Episode       *Episode
 	Manual        bool
 	Meta          *Meta // from TMDB; nil until looked up
 }
 
 // MovieView is what the API returns for a movie.
 type MovieView struct {
+	Episode *Episode `json:"episode,omitempty"`
+
 	ID            string  `json:"id"`
 	Title         string  `json:"title"`
 	Year          int     `json:"year,omitempty"`
@@ -108,7 +111,7 @@ func (m *Movie) view() MovieView {
 		plan = describePlan(m)
 	}
 	return MovieView{
-		ID: m.ID, Title: m.Title, Year: m.Year, Duration: m.Duration, Size: m.Size,
+		Episode: m.Episode, ID: m.ID, Title: m.Title, Year: m.Year, Duration: m.Duration, Size: m.Size,
 		Added: m.ModTime.Unix(), Status: m.Status, Progress: m.Progress, Error: m.Err,
 		StreamURL: "/stream/" + m.ID,
 		ThumbURL:  "/thumb/" + m.ID + "?v=" + shortHash(m.Stamp + m.Poster)[:6],
@@ -279,8 +282,12 @@ func (l *Library) scan(retry string) {
 			continue
 		}
 		title, year := parseTitle(filepath.Base(f.rel))
+		episode, seriesYear := parseEpisode(filepath.Join(filepath.Base(l.root), f.rel))
+		if episode != nil {
+			title, year = episode.Series+" · "+episode.Label, seriesYear
+		}
 		m := &Movie{
-			ID: id, RelPath: f.rel, AbsPath: f.abs, Title: title, Year: year,
+			Episode: episode, ID: id, RelPath: f.rel, AbsPath: f.abs, Title: title, Year: year,
 			Size: f.info.Size(), ModTime: f.info.ModTime(), Stamp: stamp,
 			Sidecars: f.sidecars, Poster: f.poster, Found: time.Now(),
 		}
@@ -333,6 +340,7 @@ func (l *Library) scan(retry string) {
 			_ = l.current.Process.Kill()
 		}
 	}
+	groupEpisodes(next)
 	l.movies = next
 	l.queue = slices.DeleteFunc(l.queue, func(id string) bool { return next[id] == nil || next[id].Status != StatusQueued })
 	l.numberQueue()
@@ -403,6 +411,13 @@ func (l *Library) Count() int {
 	return len(l.movies)
 }
 
+func (v *MovieView) sortTitle() string {
+	if v.Episode != nil {
+		return strings.ToLower(v.Episode.Series)
+	}
+	return strings.ToLower(v.Title)
+}
+
 func (l *Library) List() []MovieView {
 	l.mu.Lock()
 	out := make([]MovieView, 0, len(l.movies))
@@ -411,11 +426,23 @@ func (l *Library) List() []MovieView {
 	}
 	l.mu.Unlock()
 	sort.Slice(out, func(i, j int) bool {
-		a, b := strings.ToLower(out[i].Title), strings.ToLower(out[j].Title)
-		if a != b {
-			return a < b
+		a, b := &out[i], &out[j]
+		if x, y := a.sortTitle(), b.sortTitle(); x != y {
+			return x < y
 		}
-		return out[i].Year < out[j].Year
+		if a.Episode != nil && b.Episode != nil {
+			if a.Episode.SeriesID != b.Episode.SeriesID {
+				return a.Episode.SeriesID < b.Episode.SeriesID
+			}
+			return a.Episode.before(b.Episode, a.File, b.File)
+		}
+		if a.Episode != nil || b.Episode != nil {
+			return a.Episode == nil
+		}
+		if a.Year != b.Year {
+			return a.Year < b.Year
+		}
+		return a.File < b.File
 	})
 	return out
 }

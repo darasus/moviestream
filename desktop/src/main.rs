@@ -19,7 +19,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use api::Movie;
+use api::{Episode, Movie};
 use gpui_kit::{
     component::{
         ActiveTheme as _, Disableable as _, Icon, IconName, StyledExt as _, Theme, ThemeMode,
@@ -101,6 +101,7 @@ fn main() {
                     if this.running() && !this.movies.is_empty() {
                         this.show_window(cx);
                         this.show_settings = false;
+                        this.series = None;
                         this.selected = None;
                         this.autoplay = None;
                         let search = this.search.clone();
@@ -193,6 +194,50 @@ impl Filter {
     }
 }
 
+/// Only browsing by show collapses episodes. Playback always uses the original file.
+#[derive(Clone, Copy)]
+struct Title<'a> {
+    movie: &'a Movie,
+    series: Option<&'a Episode>,
+}
+
+impl<'a> Title<'a> {
+    fn single(movie: &'a Movie) -> Self {
+        Self {
+            movie,
+            series: None,
+        }
+    }
+
+    fn search(movie: &'a Movie, query: &str) -> Option<Self> {
+        if let Some(e) = &movie.episode
+            && e.count > 1
+            && e.series.to_lowercase().contains(query)
+        {
+            return e.first.then_some(Self {
+                movie,
+                series: Some(e),
+            });
+        }
+        (query.is_empty()
+            || movie.title.to_lowercase().contains(query)
+            || movie.file.to_lowercase().contains(query)
+            || movie
+                .genres
+                .iter()
+                .any(|g| g.to_lowercase().contains(query)))
+        .then_some(Self::single(movie))
+    }
+
+    fn name(self) -> &'a str {
+        self.series.map_or(&self.movie.title, |e| &e.series)
+    }
+
+    fn added(self) -> i64 {
+        self.series.map_or(self.movie.added, |e| e.latest_added)
+    }
+}
+
 struct MoviesServer {
     library: bool,
     filter: Filter,
@@ -216,6 +261,8 @@ struct MoviesServer {
     loaded: bool,
     fetching: bool,
     selected: Option<String>,
+    series: Option<String>,
+    series_scroll: ScrollHandle,
     autoplay: Option<String>,
     storage: controls::StoragePanel,
     select_file_after_scan: Option<String>,
@@ -240,7 +287,7 @@ struct MoviesServer {
 
 impl MoviesServer {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search movies"));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search titles"));
         let subscriptions = vec![
             cx.observe_window_visibility(window, |this, visibility, _, cx| {
                 this.visible = visibility.is_visible();
@@ -338,6 +385,8 @@ impl MoviesServer {
             loaded: false,
             fetching: false,
             selected: None,
+            series: None,
+            series_scroll: ScrollHandle::new(),
             autoplay: None,
             storage: Default::default(),
             select_file_after_scan: None,
@@ -548,6 +597,13 @@ impl MoviesServer {
                 _ => self.autoplay = None,
             }
         }
+        if let Some(id) = &self.series
+            && !movies
+                .iter()
+                .any(|m| m.episode.as_ref().is_some_and(|e| &e.series_id == id))
+        {
+            self.series = None;
+        }
         self.movies = movies;
         self.loaded = true;
         self.load_thumbs(cx);
@@ -558,7 +614,7 @@ impl MoviesServer {
         let wanted: Vec<String> = self
             .picks()
             .into_iter()
-            .map(|m| m.backdrop().to_string())
+            .map(|t| t.movie.backdrop().to_string())
             .chain(self.movies.iter().map(|m| m.poster().to_string()))
             .chain(self.movies.iter().map(|m| m.backdrop().to_string()))
             .filter(|url| !self.thumbs.contains_key(url))
@@ -763,6 +819,7 @@ impl MoviesServer {
                 this.settings.save();
                 this.movies.clear();
                 this.thumbs.clear();
+                this.series = None;
                 this.selected = None;
                 this.autoplay = None;
                 this.start_server(cx);
@@ -1379,9 +1436,22 @@ impl MoviesServer {
             .into_any_element()
     }
 
-    fn picks(&self) -> Vec<&Movie> {
-        let mut picks: Vec<_> = self.movies.iter().collect();
-        picks.sort_by_key(|m| std::cmp::Reverse((m.playable(), m.backdrop_url.is_some(), m.added)));
+    fn titles(&self) -> Vec<Title<'_>> {
+        self.movies
+            .iter()
+            .filter_map(|m| Title::search(m, ""))
+            .collect()
+    }
+
+    fn picks(&self) -> Vec<Title<'_>> {
+        let mut picks = self.titles();
+        picks.sort_by_key(|t| {
+            std::cmp::Reverse((
+                t.movie.playable(),
+                t.movie.backdrop_url.is_some(),
+                t.added(),
+            ))
+        });
         picks.truncate(5);
         picks
     }
@@ -1390,8 +1460,11 @@ impl MoviesServer {
         let picks = self.picks();
         let count = picks.len();
         let index = self.featured % count;
-        let movie = picks[index];
-        let details = metadata(movie);
+        let title = picks[index];
+        let movie = title.movie;
+        let details = title
+            .series
+            .map_or_else(|| metadata(movie), |e| format!("{} episodes", e.count));
         let image = self
             .image(movie.backdrop())
             .unwrap_or_else(|| self.horizon.clone());
@@ -1432,13 +1505,16 @@ impl MoviesServer {
                             .line_height(px(50.))
                             .font_bold()
                             .line_clamp(2)
-                            .child(movie.title.clone()),
+                            .child(title.name().to_owned()),
                     )
                     .when(!details.is_empty(), |d| {
                         d.child(div().font_medium().text_sm().child(details))
                     })
                     .when_some(
-                        movie.overview.clone().filter(|_| height >= 335.),
+                        movie
+                            .overview
+                            .clone()
+                            .filter(|_| title.series.is_none() && height >= 335.),
                         |d, text| {
                             d.child(
                                 div()
@@ -1453,7 +1529,7 @@ impl MoviesServer {
                         h_flex()
                             .gap_3()
                             .pt_3()
-                            .when(movie.playable(), |row| {
+                            .when(title.series.is_none() && movie.playable(), |row| {
                                 let m = movie.clone();
                                 let start = m.resume_at();
                                 row.child(
@@ -1478,11 +1554,19 @@ impl MoviesServer {
                                 )
                             })
                             .child(
-                                glass_button("feature-details", "More Info", Glass::Plain)
-                                    .h(px(42.))
-                                    .px_5()
-                                    .text_base()
-                                    .on_click(self.open(&movie.id, cx)),
+                                if title.series.is_some() {
+                                    glass_button(
+                                        "feature-details",
+                                        "View Episodes",
+                                        Glass::Prominent,
+                                    )
+                                } else {
+                                    glass_button("feature-details", "More Info", Glass::Plain)
+                                }
+                                .h(px(42.))
+                                .px_5()
+                                .text_base()
+                                .on_click(self.open(title, cx)),
                             ),
                     ),
             )
@@ -1583,6 +1667,9 @@ impl MoviesServer {
             return self.render_details(movie, window, cx).into_any_element();
         }
 
+        if let Some(id) = &self.series {
+            return self.render_series(id, cx).into_any_element();
+        }
         let query = self.search.read(cx).value().trim().to_lowercase();
         let width = f32::from(window.viewport_size().width);
         let inset = (width * 0.028).clamp(20., 40.);
@@ -1605,13 +1692,11 @@ impl MoviesServer {
             let found: Vec<_> = self
                 .movies
                 .iter()
-                .filter(|m| {
-                    if query.is_empty() {
-                        self.filter.matches(m)
+                .filter_map(|m| {
+                    if query.is_empty() && self.filter != Filter::All {
+                        self.filter.matches(m).then_some(Title::single(m))
                     } else {
-                        m.title.to_lowercase().contains(&query)
-                            || m.file.to_lowercase().contains(&query)
-                            || m.genres.iter().any(|g| g.to_lowercase().contains(&query))
+                        Title::search(m, &query)
                     }
                 })
                 .collect();
@@ -1660,7 +1745,7 @@ impl MoviesServer {
                     .text_center()
                     .text_color(cx.theme().muted_foreground)
                     .child(if query.is_empty() {
-                        "No movies in this category."
+                        "No titles in this category."
                     } else {
                         "No matches. Try a different title, file name or genre."
                     })
@@ -1698,9 +1783,10 @@ impl MoviesServer {
             );
             page = page.child(row.mx(px(inset)));
         }
-        if self.movies.len() > 8 {
-            let mut recent: Vec<&Movie> = self.movies.iter().collect();
-            recent.sort_by_key(|m| std::cmp::Reverse(m.added));
+        let titles = self.titles();
+        if titles.len() > 8 {
+            let mut recent = titles.clone();
+            recent.sort_by_key(|t| std::cmp::Reverse(t.added()));
             let row = self.shelf(
                 "Recently Added",
                 &self.recent_scroll,
@@ -1717,14 +1803,19 @@ impl MoviesServer {
             );
             page = page.child(row.mx(px(inset)));
         }
-        let all = self.grid(self.movies.iter().collect(), columns, cx);
+        let heading = if titles.len() < self.movies.len() {
+            "Movies & Shows"
+        } else {
+            "All Movies"
+        };
+        let all = self.grid(titles, columns, cx);
         v_flex()
             .flex_1()
             .min_h_0()
             .child(self.top_row(true, cx))
             .child(
                 page.child(
-                    self.section("All Movies", all.into_any_element(), None)
+                    self.section(heading, all.into_any_element(), None)
                         .mx(px(inset)),
                 ),
             )
@@ -1804,7 +1895,7 @@ impl MoviesServer {
         self.section(title, row.into_any_element(), arrows)
     }
 
-    fn grid(&self, movies: Vec<&Movie>, columns: u16, cx: &mut Context<Self>) -> Div {
+    fn grid(&self, movies: Vec<Title<'_>>, columns: u16, cx: &mut Context<Self>) -> Div {
         // Let a short library fill one row without making a lone result window-sized.
         let columns = usize::from(columns).min(movies.len()).max(1) as u16;
         div()
@@ -1826,7 +1917,13 @@ impl MoviesServer {
     }
 
     /// Fill the card at the artwork's aspect ratio, with a video frame as fallback.
-    fn artwork(&self, movie: &Movie, wide: bool) -> Div {
+    fn artwork(&self, title: Title<'_>, wide: bool) -> Div {
+        let movie = title.movie;
+        let fraction = if title.series.is_none() {
+            movie.watched_fraction()
+        } else {
+            None
+        };
         let url = if wide {
             movie.backdrop()
         } else {
@@ -1876,19 +1973,15 @@ impl MoviesServer {
                         .right_0()
                         .bottom_0()
                         .px_3()
-                        .pb(px(if movie.watched_fraction().is_some() {
-                            20.
-                        } else {
-                            12.
-                        }))
+                        .pb(px(if fraction.is_some() { 20. } else { 12. }))
                         .text_color(white())
                         .font_semibold()
                         .when(wide, |d| d.text_lg())
                         .line_clamp(3)
-                        .child(movie.title.clone()),
+                        .child(title.name().to_owned()),
                 )
             })
-            .when_some(movie.watched_fraction(), |d, fraction| {
+            .when_some(fraction, |d, fraction| {
                 d.child(
                     div()
                         .absolute()
@@ -1898,43 +1991,54 @@ impl MoviesServer {
                         .child(progress_bar(fraction)),
                 )
             })
-            .when(movie.watched && movie.resume_at().is_none(), |d| {
-                d.child(
-                    div()
-                        .absolute()
-                        .top_2()
-                        .right_2()
-                        .size_7()
-                        .rounded_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .bg(black().opacity(0.6))
-                        .text_color(white())
-                        .text_sm()
-                        .font_bold()
-                        .child("✓"),
-                )
-            })
+            .when(
+                title.series.is_none() && movie.watched && movie.resume_at().is_none(),
+                |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .top_2()
+                            .right_2()
+                            .size_7()
+                            .rounded_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .bg(black().opacity(0.6))
+                            .text_color(white())
+                            .text_sm()
+                            .font_bold()
+                            .child("✓"),
+                    )
+                },
+            )
     }
 
     fn open(
         &self,
-        id: &str,
+        title: Title<'_>,
         cx: &mut Context<Self>,
     ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
-        let id = id.to_string();
+        let id = title.movie.id.clone();
+        let series = title.series.map(|e| e.series_id.clone());
         cx.listener(move |this, _, _, cx| {
-            this.selected = Some(id.clone());
+            if let Some(series) = &series {
+                this.series = Some(series.clone());
+                this.series_scroll = ScrollHandle::new();
+            } else {
+                this.selected = Some(id.clone());
+            }
             cx.notify();
         })
     }
 
-    fn poster_card(&self, movie: &Movie, list: &str, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn poster_card(&self, title: Title<'_>, list: &str, cx: &mut Context<Self>) -> Stateful<Div> {
         let muted = cx.theme().muted_foreground;
-        let subtitle = match movie.resume_at() {
-            Some(_) => watch_state(movie),
-            None => year_and_length(movie),
+        let movie = title.movie;
+        let subtitle = match (title.series, movie.resume_at()) {
+            (Some(e), _) => format!("{} episodes", e.count),
+            (None, Some(_)) => watch_state(movie),
+            (None, None) => year_and_length(movie),
         };
         v_flex()
             .id(SharedString::from(format!("{list}-{}", movie.id)))
@@ -1943,8 +2047,8 @@ impl MoviesServer {
             .gap_1p5()
             .cursor_pointer()
             .role(Role::Button)
-            .aria_label(movie.title.clone())
-            .on_click(self.open(&movie.id, cx))
+            .aria_label(title.name().to_owned())
+            .on_click(self.open(title, cx))
             .child(
                 div()
                     .rounded_xl()
@@ -1952,7 +2056,7 @@ impl MoviesServer {
                     .border_color(transparent_black())
                     .shadow_lg()
                     .hover(|d| d.border_color(white().opacity(0.9)))
-                    .child(self.artwork(movie, false)),
+                    .child(self.artwork(title, false)),
             )
             .child(
                 v_flex()
@@ -1962,13 +2066,14 @@ impl MoviesServer {
                             .text_sm()
                             .font_medium()
                             .truncate()
-                            .child(movie.title.clone()),
+                            .child(title.name().to_owned()),
                     )
                     .child(div().text_xs().text_color(muted).truncate().child(subtitle)),
             )
     }
 
     fn wide_card(&self, movie: &Movie, cx: &mut Context<Self>) -> impl IntoElement {
+        let title = Title::single(movie);
         let muted = cx.theme().muted_foreground;
         v_flex()
             .id(SharedString::from(format!("continue-{}", movie.id)))
@@ -1977,8 +2082,8 @@ impl MoviesServer {
             .gap_1p5()
             .cursor_pointer()
             .role(Role::Button)
-            .aria_label(movie.title.clone())
-            .on_click(self.open(&movie.id, cx))
+            .aria_label(title.name().to_owned())
+            .on_click(self.open(title, cx))
             .child(
                 div()
                     .rounded_xl()
@@ -1986,7 +2091,7 @@ impl MoviesServer {
                     .border_color(transparent_black())
                     .shadow_lg()
                     .hover(|d| d.border_color(white().opacity(0.9)))
-                    .child(self.artwork(movie, true)),
+                    .child(self.artwork(title, true)),
             )
             .child(
                 v_flex()
@@ -1996,7 +2101,7 @@ impl MoviesServer {
                             .text_sm()
                             .font_medium()
                             .truncate()
-                            .child(movie.title.clone()),
+                            .child(title.name().to_owned()),
                     )
                     .child(
                         div()
@@ -2006,6 +2111,94 @@ impl MoviesServer {
                             .child(watch_state(movie)),
                     ),
             )
+    }
+
+    fn render_series(&self, id: &str, cx: &mut Context<Self>) -> Div {
+        let mut list = v_flex()
+            .id("episodes")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.series_scroll)
+            .px_8()
+            .pb_8()
+            .gap_1();
+        let mut season = None;
+        for movie in &self.movies {
+            let Some(e) = movie.episode.as_ref().filter(|e| e.series_id == id) else {
+                continue;
+            };
+            if season.is_none() {
+                list = list.child(div().text_3xl().font_bold().mt_4().child(e.series.clone()));
+            }
+            if season != Some(e.season) {
+                season = Some(e.season);
+                let heading = if e.season == 0 {
+                    "Specials".to_owned()
+                } else {
+                    format!("Season {}", e.season)
+                };
+                list = list.child(div().mt_5().mb_2().text_lg().font_semibold().child(heading));
+            }
+            let title = Title::single(movie);
+            let info = if !movie.playable() {
+                movie.preparation_status()
+            } else if movie.watched || movie.resume_at().is_some() {
+                watch_state(movie)
+            } else {
+                format_duration(movie.duration)
+            };
+            list = list.child(
+                h_flex()
+                    .id(SharedString::from(format!("episode-{}", movie.id)))
+                    .role(Role::Button)
+                    .aria_label(movie.title.clone())
+                    .cursor_pointer()
+                    .flex_none()
+                    .p_2()
+                    .gap_4()
+                    .rounded_xl()
+                    .hover(|d| d.bg(white().opacity(0.08)))
+                    .on_click(self.open(title, cx))
+                    .child(
+                        div()
+                            .w(px(144.))
+                            .flex_none()
+                            .child(self.artwork(title, true)),
+                    )
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_1()
+                            .child(div().font_semibold().truncate().child(e.label.clone()))
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .truncate()
+                                    .child(info),
+                            ),
+                    )
+                    .child(Icon::new(IconName::ChevronRight).size_4().mr_3()),
+            );
+        }
+        v_flex()
+            .flex_1()
+            .min_h_0()
+            .child(
+                title_bar()
+                    .child(
+                        glass_button("back", "‹ Back", Glass::Plain).on_click(cx.listener(
+                            |this, _, _, cx| {
+                                this.series = None;
+                                cx.notify();
+                            },
+                        )),
+                    )
+                    .child(drag_area()),
+            )
+            .child(list)
     }
 
     /// The whole window for one movie, like the TV's detail screen.
@@ -2479,4 +2672,35 @@ fn metadata(movie: &Movie) -> String {
     .filter(|s| !s.is_empty())
     .collect::<Vec<_>>()
     .join(" · ")
+}
+
+#[cfg(test)]
+mod library_tests {
+    use super::{Movie, Title};
+
+    #[test]
+    fn show_search_collapses_only_series_matches() {
+        let movie: Movie = serde_json::from_str(
+            r#"{
+            "id":"a","title":"Harbor · S01E01 · Pilot","added":5,"duration":600,"thumbURL":"/a",
+            "episode":{"seriesID":"s","series":"Harbor","label":"S01E01 · Pilot",
+                       "season":1,"count":2,"first":true,"latestAdded":10}
+        }"#,
+        )
+        .unwrap();
+        let mut next = movie.clone();
+        next.episode.as_mut().unwrap().first = false;
+        next.title = "Harbor · S01E02 · Fog".into();
+        for query in ["", "harbor"] {
+            let cover = Title::search(&movie, query).unwrap();
+            assert_eq!(cover.name(), "Harbor");
+            assert_eq!(cover.added(), 10);
+            assert!(Title::search(&next, query).is_none());
+        }
+        assert!(Title::search(&movie, "pilot").unwrap().series.is_none());
+        assert_eq!(Title::search(&next, "fog").unwrap().name(), next.title);
+        assert!(Title::search(&movie, "fog").is_none());
+        next.episode.as_mut().unwrap().count = 1;
+        assert!(Title::search(&next, "").unwrap().series.is_none());
+    }
 }

@@ -1,5 +1,28 @@
 import SwiftUI
 
+private struct LibraryTitle: Identifiable, Hashable {
+    let movie: Movie
+    let series: Episode?
+
+    var id: String { series?.seriesID ?? movie.id }
+    var name: String { series?.series ?? movie.title }
+    var added: Double { series?.latestAdded ?? movie.added }
+    var summary: String? { series.map { "\($0.count) episodes" } }
+
+    init?(_ movie: Movie, search: String = "") {
+        self.movie = movie
+        if let episode = movie.episode, episode.count > 1,
+           search.isEmpty || episode.series.localizedStandardContains(search) {
+            guard episode.first else { return nil }
+            series = episode
+        } else {
+            guard search.isEmpty || movie.title.localizedStandardContains(search)
+                || (movie.genres ?? []).contains(where: { $0.localizedStandardContains(search) }) else { return nil }
+            series = nil
+        }
+    }
+}
+
 struct LibraryView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
@@ -14,28 +37,23 @@ struct LibraryView: View {
             .sorted { ($0.watchedAt ?? 0) > ($1.watchedAt ?? 0) }
     }
 
-    private var recentlyAdded: [Movie] {
-        Array(model.movies.sorted { $0.added > $1.added }.prefix(12))
-    }
-
-    private var featured: [Movie] {
-        let sorted = model.movies.sorted {
-            if ($0.status == .ready) != ($1.status == .ready) { return $0.status == .ready }
-            if ($0.backdropURL != nil) != ($1.backdropURL != nil) { return $0.backdropURL != nil }
+    var body: some View {
+        let titles = model.movies.compactMap { LibraryTitle($0) }
+        let recent = titles.sorted { $0.added > $1.added }
+        let featured = titles.sorted {
+            let a = $0.movie, b = $1.movie
+            if (a.status == .ready) != (b.status == .ready) { return a.status == .ready }
+            if (a.backdropURL != nil) != (b.backdropURL != nil) { return a.backdropURL != nil }
             return $0.added > $1.added
         }
-        return Array(sorted.prefix(5))
-    }
-
-    var body: some View {
-        NavigationStack {
+        return NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 32) {
-                    if model.movies.isEmpty {
+                    if titles.isEmpty {
                         header
                         emptyState
                     } else {
-                        spotlight(featured)
+                        spotlight(Array(featured.prefix(5)))
                         if let error = model.loadError {
                             Label(error, systemImage: "wifi.exclamationmark")
                                 .font(.callout).foregroundStyle(.orange)
@@ -43,11 +61,11 @@ struct LibraryView: View {
                         if !continueWatching.isEmpty {
                             WideRow(title: "Continue Watching", movies: continueWatching)
                         }
-                        if model.movies.count > 8 {
-                            PosterRow(title: "Recently Added", movies: recentlyAdded)
+                        if titles.count > 8 {
+                            PosterRow(title: "Recently Added", titles: Array(recent.prefix(12)))
                         }
-                        Text("All Movies").font(.title3.bold())
-                        MovieGrid(movies: model.movies)
+                        Text(titles.count < model.movies.count ? "Movies & Shows" : "All Movies").font(.title3.bold())
+                        MovieGrid(titles: titles)
                     }
                     if model.movies.contains(where: { $0.posterURL != nil || $0.overview != nil }) {
                         Text("Movie details and pictures from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.")
@@ -63,6 +81,13 @@ struct LibraryView: View {
                 else { Color.black.ignoresSafeArea() }
             }
             .navigationDestination(for: Destination.self) { _ in MovieSearch() }
+            .navigationDestination(for: LibraryTitle.self) { title in
+                if let series = title.series {
+                    EpisodeList(series: series)
+                } else {
+                    MovieDetailView(movie: title.movie)
+                }
+            }
             .navigationDestination(for: Movie.self) { MovieDetailView(movie: $0) }
             .fullScreenCover(item: $playing) { movie in
                 if let api = model.api {
@@ -107,33 +132,40 @@ struct LibraryView: View {
         .focusSection()
     }
 
-    private func spotlight(_ picks: [Movie]) -> some View {
+    private func spotlight(_ picks: [LibraryTitle]) -> some View {
         let index = featuredIndex % picks.count
-        let movie = picks[index]
+        let title = picks[index]
+        let movie = title.movie
+        let details = title.summary ?? movie.fullDetails
         return VStack(alignment: .leading, spacing: 18) {
             header
             Spacer(minLength: 0)
-            Text(movie.title)
+            Text(title.name)
                 .font(.system(size: 78, weight: .bold))
                 .lineLimit(2).minimumScaleFactor(0.65)
                 .frame(maxWidth: 1120, alignment: .leading)
-            if !movie.fullDetails.isEmpty {
-                Text(movie.fullDetails).font(.callout.weight(.medium)).lineLimit(1)
+            if !details.isEmpty {
+                Text(details).font(.callout.weight(.medium)).lineLimit(1)
             }
-            if let overview = movie.overview {
+            if title.series == nil, let overview = movie.overview {
                 Text(overview).font(.callout).foregroundStyle(.white.opacity(0.84))
                     .frame(maxWidth: 1000, alignment: .leading).lineLimit(2)
             }
             HStack(spacing: 36) {
-                if movie.status == .ready {
+                if title.series == nil, movie.status == .ready {
                     Button { playing = movie } label: {
                         Label(movie.resumePosition == nil ? "Play" : "Resume", systemImage: "play.fill")
                     }
                     .prefersDefaultFocus(true, in: library)
                 }
-                NavigationLink(value: movie) {
-                    Label("More Info", systemImage: "info.circle")
+                NavigationLink(value: title) {
+                    if title.series != nil {
+                        Label("View Episodes", systemImage: "list.bullet")
+                    } else {
+                        Label("More Info", systemImage: "info.circle")
+                    }
                 }
+                .prefersDefaultFocus(title.series != nil, in: library)
                 Spacer()
                 if picks.count > 1 {
                     HStack(spacing: 12) {
@@ -193,17 +225,14 @@ private struct MovieSearch: View {
 
     var body: some View {
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let movies = model.movies.filter {
-            search.isEmpty || $0.title.localizedStandardContains(search)
-                || ($0.genres ?? []).contains { $0.localizedStandardContains(search) }
-        }
+        let titles = model.movies.compactMap { LibraryTitle($0, search: search) }
         ScrollView {
             VStack(alignment: .leading, spacing: 50) {
                 TextField("Search by title or genre", text: $query)
-                if movies.isEmpty {
-                    Text("No matching movies").font(.title3).foregroundStyle(.secondary)
+                if titles.isEmpty {
+                    Text("No matching titles").font(.title3).foregroundStyle(.secondary)
                 } else {
-                    MovieGrid(movies: movies)
+                    MovieGrid(titles: titles)
                 }
             }
             .padding(.vertical, 30)
@@ -211,27 +240,72 @@ private struct MovieSearch: View {
     }
 }
 
-private struct MovieGrid: View {
-    let movies: [Movie]
+private struct EpisodeList: View {
+    @EnvironmentObject private var model: AppModel
+    let series: Episode
 
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.fixed(PosterCard.width), spacing: 36),
-                                 count: PosterCard.perRow), alignment: .leading, spacing: 48) {
-            ForEach(movies) { PosterCard(movie: $0) }
+        let episodes = model.movies.filter { $0.episode?.seriesID == series.seriesID }
+        let seasons = Dictionary(grouping: episodes) { $0.episode?.season ?? 0 }
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 30) {
+                Text(series.series).font(.largeTitle.bold())
+                if episodes.isEmpty {
+                    Text("No episodes are available.").foregroundStyle(.secondary)
+                }
+                ForEach(seasons.keys.sorted(), id: \.self) { season in
+                    Text(season == 0 ? "Specials" : "Season \(season)").font(.title3.bold())
+                    ForEach(seasons[season] ?? []) { movie in
+                        NavigationLink(value: movie) {
+                            HStack(spacing: 32) {
+                                Artwork(primary: movie.backdropURL, fallback: movie.thumbURL,
+                                        title: "", width: 256, height: 144)
+                                    .overlay(alignment: .bottom) {
+                                        if let fraction = movie.watchedFraction {
+                                            ProgressBar(fraction: fraction).padding(10)
+                                        }
+                                    }
+                                    .overlay(alignment: .topTrailing) { StatusBadge(movie: movie) }
+                                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text(movie.episode?.label ?? movie.title).font(.headline).lineLimit(2)
+                                    Text(movie.timeLeft ?? movie.details).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                            }
+                            .padding(14)
+                        }
+                        .buttonStyle(.card)
+                    }
+                }
+            }
+            .padding(.vertical, 40)
         }
     }
 }
 
-struct PosterRow: View {
+private struct MovieGrid: View {
+    let titles: [LibraryTitle]
+
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(PosterCard.width), spacing: 36),
+                                 count: PosterCard.perRow), alignment: .leading, spacing: 48) {
+            ForEach(titles) { PosterCard(title: $0) }
+        }
+    }
+}
+
+private struct PosterRow: View {
     let title: String
-    let movies: [Movie]
+    let titles: [LibraryTitle]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.title3.bold())
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 40) {
-                    ForEach(movies) { PosterCard(movie: $0) }
+                    ForEach(titles) { PosterCard(title: $0) }
                 }
                 .padding(.vertical, 30)
             }
@@ -266,31 +340,32 @@ private extension Movie {
 }
 
 /// A movie's cover, 2:3, with its progress or a watched mark.
-struct PosterCard: View {
+private struct PosterCard: View {
     static let perRow = 6
     static let width: CGFloat = 256
     static let height: CGFloat = 384
 
-    let movie: Movie
+    let title: LibraryTitle
+    private var movie: Movie { title.movie }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            NavigationLink(value: movie) {
-                Artwork(primary: movie.posterURL, fallback: movie.thumbURL, title: movie.title,
+            NavigationLink(value: title) {
+                Artwork(primary: movie.posterURL, fallback: movie.thumbURL, title: title.name,
                         width: Self.width, height: Self.height, showsTitle: true)
                     .overlay(alignment: .bottom) {
-                        if let fraction = movie.watchedFraction {
+                        if title.series == nil, let fraction = movie.watchedFraction {
                             ProgressBar(fraction: fraction).padding(12)
                         }
                     }
-                    .overlay(alignment: .topTrailing) { StatusBadge(movie: movie) }
+                    .overlay(alignment: .topTrailing) { if title.series == nil { StatusBadge(movie: movie) } }
             }
             .buttonStyle(.card)
-            .accessibilityLabel(movie.cardLabel)
+            .accessibilityLabel(title.summary.map { "\(title.name), \($0)" } ?? movie.cardLabel)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(movie.title).font(.caption).lineLimit(1)
-                Text(movie.timeLeft ?? movie.details).font(.caption2).foregroundStyle(.secondary)
+                Text(title.name).font(.caption).lineLimit(1)
+                Text(title.summary ?? movie.timeLeft ?? movie.details).font(.caption2).foregroundStyle(.secondary)
             }
             .frame(width: Self.width, alignment: .leading)
         }

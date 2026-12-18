@@ -331,6 +331,10 @@ func parseTitle(file string) (string, int) {
 	if i := strings.LastIndex(file, "."); i > 0 {
 		base = file[:i]
 	}
+	return parseTitleStem(base)
+}
+
+func parseTitleStem(base string) (string, int) {
 	title, year := base, 0
 	if m := yearRe.FindStringSubmatch(base); m != nil && strings.TrimSpace(m[1]) != "" {
 		title = m[1]

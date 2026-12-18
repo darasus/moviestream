@@ -409,7 +409,7 @@ func (l *Library) MetaWorker() {
 				}
 				l.mu.Lock()
 				for _, id := range q.ids {
-					if mv, ok := l.movies[id]; ok && !mv.Manual && strings.EqualFold(mv.Title, q.title) && mv.Year == q.year && needsMeta(mv.Meta) {
+					if mv, ok := l.movies[id]; ok && mv.Episode == nil && !mv.Manual && strings.EqualFold(mv.Title, q.title) && mv.Year == q.year && needsMeta(mv.Meta) {
 						mv.Meta = m
 					}
 				}
@@ -437,7 +437,7 @@ func (l *Library) needingMeta() []metaQuery {
 	defer l.mu.Unlock()
 	byKey := map[string]*metaQuery{}
 	for id, m := range l.movies {
-		if m.Manual || !needsMeta(m.Meta) || m.Title == "" {
+		if m.Episode != nil || m.Manual || !needsMeta(m.Meta) || m.Title == "" {
 			continue
 		}
 		k := metaKey(m.Title, m.Year)

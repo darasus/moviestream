@@ -39,6 +39,7 @@ On Mac, press <kbd>⌘</kbd> + <kbd>F</kbd> to search. In a browser, press <kbd>
 
 ## Your library
 
+- **TV shows** appear as one card when MovieStream finds two or more episodes with the same show name and year. Open the card to browse by season. Use names like `Harbor (2026) - S01E02 - Fog.mkv`, `Harbor.1x02.mkv` or `Harbor/Season 1/02 - Fog.mkv`. Keep the year consistent across episodes. Each file keeps its own watch history and playback controls.
 - **Continue Watching** shows how much time is left. The server syncs progress across devices and marks a movie watched at 95%. You can also mark it watched or unwatched yourself.
 - **Posters and details** come from [TMDB](https://www.themoviedb.org). Use a title and year like `The.Matrix.1999.1080p.mkv` for better matches. If a movie isn't recognized, MovieStream uses its file name and a frame from the video.
 - **Subtitles and surround sound** work through the player's track menus. MovieStream prepares incompatible files in the background and keeps the originals intact.

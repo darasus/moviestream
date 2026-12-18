@@ -1,5 +1,15 @@
 import Foundation
 
+struct Episode: Codable, Hashable {
+    let seriesID: String
+    let series: String
+    let label: String
+    let season: Int
+    let count: Int
+    let first: Bool
+    let latestAdded: Double
+}
+
 struct Movie: Codable, Identifiable, Hashable {
     enum Status: String, Codable {
         case ready
@@ -11,6 +21,7 @@ struct Movie: Codable, Identifiable, Hashable {
 
     let id: String
     let title: String
+    let episode: Episode?
     let year: Int?
     let duration: Double
     let size: Int64
