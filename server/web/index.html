@@ -28,14 +28,14 @@
       <button id="library" aria-pressed="false">Library</button>
     </nav>
     <div class="tools">
-      <button id="find" hidden class="glass circle" aria-label="Search movies" aria-expanded="false"><svg><use href="#search"/></svg></button>
+      <button id="find" hidden class="glass circle" aria-label="Search movies and shows" aria-expanded="false"><svg><use href="#search"/></svg></button>
       <span class="server glass" title="{{.Name}}"><span>{{.Name}}</span></span>
     </div>
   </header>
   <main>
     <div id="searchbar" hidden>
       <svg><use href="#search"/></svg>
-      <input type="search" id="query" aria-label="Search movies" placeholder="Search by title, genre or file name" autocomplete="off">
+      <input type="search" id="query" aria-label="Search movies and shows" placeholder="Search by title, genre or file name" autocomplete="off">
       <button id="cancel">Cancel</button>
     </div>
     <section id="feature" hidden aria-label="Featured movies">
@@ -55,7 +55,7 @@
       <div id="heading">
         <h1>Library</h1>
         <select id="filter" aria-label="Watch status">
-          <option value="all">All Movies</option>
+          <option value="all">All Titles</option>
           <option value="new">Unwatched</option>
           <option value="progress">In Progress</option>
           <option value="watched">Watched</option>
@@ -65,6 +65,10 @@
     </div>
   </main>
   <footer id="credit" hidden>Movie details and pictures from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.</footer>
+  <dialog id="series" aria-labelledby="series-title">
+    <button class="dismiss circle glass" aria-label="Close episodes" autofocus><svg><use href="#close"/></svg></button>
+    <div id="episodes"></div>
+  </dialog>
   <dialog id="details" aria-labelledby="movie-title">
     <button class="dismiss circle glass" aria-label="Close details" autofocus><svg><use href="#close"/></svg></button>
     <article></article>

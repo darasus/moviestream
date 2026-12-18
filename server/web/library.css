@@ -139,7 +139,18 @@ button:disabled { opacity: .35; cursor: default }
 footer { font-size: 12px; color: var(--muted); padding: 10px var(--inset) 40px }
 dialog { border: none; color: white; padding: 0; background: var(--canvas); overscroll-behavior: contain }
 dialog::backdrop { background: #000a; -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px) }
-#details { width: min(760px, 94vw); max-height: 92dvh; border-radius: 26px; box-shadow: 0 24px 120px #0009 }
+#series, #details { width: min(760px, 94vw); max-height: 92dvh; border-radius: 26px; box-shadow: 0 24px 120px #0009 }
+#episodes { padding: 32px 5%; overflow-wrap: anywhere }
+#episodes h1 { padding-right: 50px; font-size: clamp(28px, 4vw, 42px) }
+#episodes h2 { margin: 24px 0 8px; font-size: 19px }
+.episode {
+  width: 100%; padding: 10px; text-align: left; gap: 16px; border-radius: 14px;
+  justify-content: start; font-size: 16px;
+}
+.episode .pic { flex: 0 0 24%; aspect-ratio: 16 / 9; border-radius: 8px }
+.episode .sub { margin: 3px 0 0; white-space: normal }
+.episode svg { margin-left: auto; flex: none; color: var(--muted) }
+.episode:focus-visible, .episode:hover { background: #ffffff12 }
 article { padding: 0 5% 5%; overflow-wrap: anywhere }
 article .backdrop { height: auto; aspect-ratio: 16 / 9; position: relative; width: 112%; margin: 0 -6% -14% }
 article .backdrop::after { background: linear-gradient(transparent 35%, var(--canvas)) }
@@ -158,7 +169,7 @@ video { display: block; width: 100%; height: 100% }
   .card:hover img { transform: scale(1.055) }
 }
 @media (prefers-reduced-motion: no-preference) {
-  #details[open], #spotlight .copy { animation: enter .32s ease-out }
+  #series[open], #details[open], #spotlight .copy { animation: enter .32s ease-out }
   @keyframes enter { from { opacity: 0; transform: translateY(8px) } }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important } }
@@ -199,7 +210,7 @@ video { display: block; width: 100%; height: 100% }
   .pic { border-radius: 10px }
   .sub { font-size: 13px }
   #shelves section + section { margin-top: 32px }
-  #details { border-radius: 20px }
+  #series, #details { border-radius: 20px }
   #player .dismiss { top: max(16px, env(safe-area-inset-top)) }
   #welcome { justify-content: end; padding-bottom: 15vh; background-position: 97% center; background-image: linear-gradient(transparent 30%,#000e), url(horizon.jpg) }
 }

@@ -2,6 +2,7 @@
 
 const $ = selector => document.querySelector(selector);
 const details = $('#details');
+const series = $('#series');
 const player = $('#player');
 const video = $('video');
 const query = $('#query');
@@ -92,8 +93,62 @@ function artwork(m, wide, backdrop = false) {
   return frame;
 }
 
+// Keep the full file list for playback, watch filters and episode-specific searches.
+function titles(term = '') {
+  return movies.flatMap(m => {
+    const e = m.episode;
+    if (e?.count > 1 && e.series.toLocaleLowerCase().includes(term)) {
+      if (!e.first) return [];
+      return [{...m, seriesID:e.seriesID, title:e.series, added:e.latestAdded,
+        position:0, watched:false, overview:null, summary:e.count + ' episodes'}];
+    }
+    return [m.title, m.file, ...(m.genres || [])].join(' ').toLocaleLowerCase().includes(term) ? [m] : [];
+  });
+}
+
+function showSeries(id) {
+  const list = movies.filter(m => m.episode?.seriesID === id);
+  if (!list.length) { series.close(); return; }
+  series.dataset.id = id;
+  const container = $('#episodes');
+  const focused = document.activeElement.dataset.episode;
+  const offset = series.scrollTop;
+  const title = element('h1', '', list[0].episode.series);
+  title.id = 'series-title';
+  container.replaceChildren(title);
+  let season;
+  for (const m of list) {
+    const e = m.episode;
+    if (season !== e.season) {
+      season = e.season;
+      container.append(element('h2', '', season ? 'Season ' + season : 'Specials'));
+    }
+    const row = button('', () => showDetails(m.id), null, 'episode');
+    row.dataset.episode = m.id;
+    const text = element('span');
+    const info = [m.watched && !m.position && 'Watched', status(m)].filter(Boolean).join(' · ');
+    text.append(element('span', '', e.label), element('span', 'sub', info));
+    row.append(artwork(m, true), text, icon('next'));
+    container.append(row);
+    if (focused === m.id) row.focus({preventScroll:true});
+  }
+  const error = element('p');
+  error.id = 'series-error';
+  error.setAttribute('role','alert');
+  container.append(error);
+  if (!series.open) {
+    series.showModal();
+    series.scrollTop = 0;
+  } else series.scrollTop = offset;
+}
+
+function openTitle(m) {
+  if (m.seriesID) showSeries(m.seriesID);
+  else showDetails(m.id);
+}
+
 function card(m, wide) {
-  const node = button('', () => showDetails(m.id), null, 'card');
+  const node = button('', () => openTitle(m), null, 'card');
   node.dataset.movie = m.id;
   const pic = artwork(m, wide);
   if (m.position && m.duration) {
@@ -107,8 +162,8 @@ function card(m, wide) {
     badge.append(icon('check'));
     pic.append(badge);
   }
-  node.setAttribute('aria-label', [m.title, status(m), m.watched && !m.position && 'Watched'].filter(Boolean).join(', '));
-  node.append(pic, element('span', 'name', m.title), element('span', 'sub', status(m)));
+  node.setAttribute('aria-label', [m.title, m.summary || status(m), m.watched && !m.position && 'Watched'].filter(Boolean).join(', '));
+  node.append(pic, element('span', 'name', m.title), element('span', 'sub', m.summary || status(m)));
   return node;
 }
 
@@ -168,10 +223,14 @@ function spotlight() {
   const m = picks[featured];
   const copy = element('div', 'copy');
   const actions = element('div', 'actions');
-  if (m.status === 'ready') actions.append(playButton(m));
-  actions.append(button('More Info', () => showDetails(m.id), 'info'));
+  if (m.seriesID) actions.append(button('View Episodes', () => openTitle(m), 'next', 'primary'));
+  else {
+    if (m.status === 'ready') actions.append(playButton(m));
+    actions.append(button('More Info', () => openTitle(m), 'info'));
+  }
   copy.append(element('div', 'eyebrow', 'FEATURED'), element('h1', '', m.title));
-  if (metadata(m, true)) copy.append(element('div', 'meta', metadata(m, true)));
+  const info = m.summary || metadata(m, true);
+  if (info) copy.append(element('div', 'meta', info));
   if (m.overview) copy.append(element('p', 'overview', m.overview));
   copy.append(actions);
   $('#spotlight').replaceChildren(artwork(m, true, true), copy);
@@ -207,7 +266,8 @@ function render(keepPosition = false) {
     return;
   }
   if (home) {
-    const recent = [...movies].sort((a,b) => b.added - a.added);
+    const all = titles();
+    const recent = [...all].sort((a,b) => b.added - a.added);
     const priority = m => (m.status === 'ready' ? 2 : 0) + Number(!!m.backdropURL);
     const previous = picks[featured];
     const count = picks.length;
@@ -218,19 +278,18 @@ function render(keepPosition = false) {
     }
     const continuing = movies.filter(m => m.position).sort((a,b) => b.watchedAt - a.watchedAt);
     section('Continue Watching', continuing, true, true);
-    if (movies.length > 8) section('Recently Added', recent.slice(0,12), true);
-    section('All Movies', movies);
+    if (all.length > 8) section('Recently Added', recent.slice(0,12), true);
+    section(all.length < movies.length ? 'Movies & Shows' : 'All Movies', all);
   } else {
     const term = query.value.trim().toLocaleLowerCase();
-    const list = movies.filter(m => {
-      if (searching) return [m.title, m.file, ...(m.genres || [])].join(' ').toLocaleLowerCase().includes(term);
+    const list = searching || filter.value === 'all' ? titles(term) : movies.filter(m => {
       if (filter.value === 'progress') return m.position;
       if (filter.value === 'watched') return m.watched && !m.position;
       if (filter.value === 'new') return !m.watched && !m.position;
       return true;
     });
     section('', list);
-    if (!list.length) shelves.append(element('p', 'empty', searching ? 'No matching movies' : 'No movies in this category'));
+    if (!list.length) shelves.append(element('p', 'empty', searching ? 'No matching titles' : 'No titles in this category'));
   }
   shelves.querySelectorAll('.rail').forEach((row, i) => { row.scrollLeft = offsets[i] || 0; });
   if (keepPosition && focus.dataset.movie) {
@@ -261,7 +320,7 @@ query.oninput = () => render();
 filter.onchange = () => render();
 window.addEventListener('scroll', () => $('header').classList.toggle('solid', scrollY > 24), {passive:true});
 document.addEventListener('keydown', e => {
-  if (player.open || details.open) return;
+  if (player.open || details.open || series.open) return;
   if (e.key === 'Escape' && !searchbar.hidden) navigate(library);
   if (e.key === '/' && movies.length && e.target !== query) {
     e.preventDefault();
@@ -270,8 +329,8 @@ document.addEventListener('keydown', e => {
 });
 
 function report(message) {
-  if (details.open && !player.open) {
-    $('#detail-error').textContent = message;
+  if ((details.open || series.open) && !player.open) {
+    $(details.open ? '#detail-error' : '#series-error').textContent = message;
     return;
   }
   $('#notice').textContent = message;
@@ -299,6 +358,7 @@ async function load() {
     if (changed || !movies.length || !$('#reload').hidden) {
       $('#reload').hidden = true;
       render(true);
+      if (series.open) showSeries(series.dataset.id);
       if (details.open && JSON.stringify(priorSelection) !== JSON.stringify(movies.find(m => m.id === selected))) {
         showDetails(selected);
       }
@@ -444,8 +504,16 @@ player.onclose = async () => {
   await saving;
   await load();
 };
-details.onclose = () => { selected = null; playWhenReady = null; };
-for (const modal of [details, player]) {
+details.onclose = () => {
+  // A refresh while watching can replace the episode row that opened this dialog.
+  if (series.open) {
+    const rows = Array.from(series.querySelectorAll('.episode'));
+    rows.find(row => row.dataset.episode === selected)?.focus({preventScroll:true});
+  }
+  selected = null;
+  playWhenReady = null;
+};
+for (const modal of [series, details, player]) {
   modal.querySelector('.dismiss').onclick = () => modal.close();
   modal.onclick = e => { if (e.target === modal) modal.close(); };
 }

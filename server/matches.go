@@ -17,7 +17,7 @@ func (l *Library) loadMatch(m *Movie) {
 	var meta Meta
 	if b, err := os.ReadFile(l.matchPath(m.ID)); err == nil && json.Unmarshal(b, &meta) == nil && meta.TMDBID > 0 {
 		m.Meta, m.Manual = &meta, true
-	} else {
+	} else if m.Episode == nil {
 		m.Meta = l.tmdb.Cached(m.Title, m.Year)
 	}
 }
@@ -103,7 +103,7 @@ func (l *Library) matchHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m.Manual = meta != nil
-	if meta == nil {
+	if meta == nil && m.Episode == nil {
 		meta = l.tmdb.Cached(m.Title, m.Year)
 		select {
 		case l.metaWake <- struct{}{}:

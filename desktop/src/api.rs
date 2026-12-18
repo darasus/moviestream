@@ -3,7 +3,21 @@
 use serde::Deserialize;
 
 #[derive(Clone, Debug, Deserialize)]
+pub struct Episode {
+    #[serde(rename = "seriesID")]
+    pub series_id: String,
+    pub series: String,
+    pub label: String,
+    pub season: u32,
+    pub count: usize,
+    pub first: bool,
+    #[serde(rename = "latestAdded")]
+    pub latest_added: i64,
+}
+
+#[derive(Clone, Debug, Deserialize)]
 pub struct Movie {
+    pub episode: Option<Episode>,
     pub id: String,
     pub title: String,
     #[serde(default)]
