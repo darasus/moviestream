@@ -45,6 +45,15 @@ With a free Apple ID, run the app from Xcode again after seven days. The project
 
 When you add Swift files, install XcodeGen with `brew install xcodegen` and run `(cd tvos && xcodegen generate)`.
 
+### Test streaming recovery on macOS
+
+Use the stream URL of a ready movie longer than a minute. This runs the TV player's loading and recovery code with a muted AVPlayer. It checks resume, a 17-second manual pause, recovery after two simulated playback failures and the retry limit. It does not update watch history.
+
+```sh
+swiftc tvos/Movies/{StreamLoader,PlaybackSession}.swift tvos/Tests/Playback.swift -o /tmp/test-playback
+/tmp/test-playback http://127.0.0.1:8765/stream/MOVIE_ID
+```
+
 ## MovieStream artwork
 
 The apps share the ribbon logo in `server/web/mark.svg` and the icon background in `scripts/icon-background.svg`. After editing either SVG, run these commands from the repository root on macOS to regenerate the Mac and browser touch icons, Apple TV layers and Top Shelf images.
@@ -88,6 +97,14 @@ The script asks for the export password, Apple ID and an [app-specific password]
 To sign a local build with your keychain identity, run `(cd desktop && SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./bundle.sh)`.
 
 ### TestFlight
+
+To upload only the Apple TV app from a pushed branch, run the Build workflow with a TestFlight version. This skips the Mac and standalone server builds and leaves the public release unchanged.
+
+```sh
+gh workflow run build.yml --ref "$(git branch --show-current)" -f testflight_version=0.7.1
+```
+
+For initial setup, follow these steps.
 
 1. Register the bundle ID `dev.moviestream.tv` at [Apple Developer](https://developer.apple.com/account/resources/identifiers/list).
 2. In [App Store Connect](https://appstoreconnect.apple.com/apps), create a tvOS app with that bundle ID and a unique store name. The app appears as MovieStream on the TV.

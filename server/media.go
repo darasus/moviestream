@@ -214,7 +214,9 @@ func prepareArgs(m *Movie, out string, softwareVideo bool) []string {
 		a = append(a, "-c:s", "mov_text", "-disposition:s", "0")
 	}
 
-	return append(a, "-map_chapters", "0", "-f", "mp4", "-progress", "pipe:1", "-nostats", out)
+	// Put the index first so a player can start reading a large movie
+	// without fetching its tail and then jumping back to the beginning.
+	return append(a, "-map_chapters", "0", "-movflags", "+faststart", "-f", "mp4", "-progress", "pipe:1", "-nostats", out)
 }
 
 func videoBitrate(height int) string {
