@@ -98,6 +98,7 @@ func TestPrepareArgs(t *testing.T) {
 		{"-map", "1:0"},    // the .srt file
 		{"-metadata:s:s:0", "language=eng"},
 		{"-c:s", "mov_text"},
+		{"-movflags", "+faststart"},
 	} {
 		if !containsSeq(args, want) {
 			t.Errorf("args missing %v:\n%v", want, args)
