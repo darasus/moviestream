@@ -22,12 +22,32 @@ struct PlaybackTest {
         } finish: { results.append($0) }
         let player = session.player
         player.isMuted = true
+        var preparing = false
+        session.onPreparing = { preparing = $0 }
         session.start()
         defer { session.stop() }
 
+        precondition(preparing)
         try await wait("Could not resume") { lastPosition >= 20 }
+        precondition(!preparing)
         let first = player.currentItem!
         precondition((first.asset as? AVURLAsset)?.url.scheme == "moviestream")
+        if CommandLine.arguments.contains("--outage") {
+            // Only the loopback test server implements this control endpoint.
+            precondition(url.host == "127.0.0.1")
+            try await Task.sleep(for: .seconds(15))
+            let (_, response) = try await URLSession.shared.data(from: url.appendingPathComponent("interrupt"))
+            precondition((response as? HTTPURLResponse)?.statusCode == 204)
+            let start = player.currentTime().seconds
+            for _ in 0..<80 {
+                try await Task.sleep(for: .milliseconds(250))
+                precondition(player.currentItem === first && player.timeControlStatus == .playing,
+                             "Playback stalled or reloaded during the outage")
+            }
+            precondition(player.currentTime().seconds - start >= 19 && results.isEmpty)
+            print("Passed 16-second network interruption without pausing or reloading")
+            return
+        }
         player.pause()
         let paused = player.currentTime().seconds
         try await Task.sleep(for: .seconds(17))

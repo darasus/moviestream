@@ -47,6 +47,19 @@ private struct SystemPlayer: UIViewControllerRepresentable {
         let controller = AVPlayerViewController()
         let session = context.coordinator
         controller.player = session.player
+        if let overlay = controller.contentOverlayView {
+            let spinner = UIActivityIndicatorView(style: .large)
+            spinner.translatesAutoresizingMaskIntoConstraints = false
+            spinner.accessibilityLabel = "Buffering"
+            overlay.addSubview(spinner)
+            NSLayoutConstraint.activate([
+                spinner.centerXAnchor.constraint(equalTo: overlay.centerXAnchor),
+                spinner.centerYAnchor.constraint(equalTo: overlay.centerYAnchor),
+            ])
+            session.onPreparing = { [weak spinner] preparing in
+                if preparing { spinner?.startAnimating() } else { spinner?.stopAnimating() }
+            }
+        }
         session.start()
         session.player.currentItem?.externalMetadata = [
             metadata(.commonIdentifierTitle, movie.title),

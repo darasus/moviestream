@@ -1,6 +1,6 @@
 [package]
 name = "moviestream-desktop"
-version = "0.7.0"
+version = "0.7.2"
 edition = "2024"
 description = "Mac app that runs the moviestream server and manages the movie library"
 
