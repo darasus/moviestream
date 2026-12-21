@@ -54,6 +54,12 @@ swiftc tvos/Movies/{StreamLoader,PlaybackSession}.swift tvos/Tests/Playback.swif
 /tmp/test-playback http://127.0.0.1:8765/stream/MOVIE_ID
 ```
 
+To test buffering, use the same executable with a local, high-bitrate MP4 longer than a minute. The loopback server limits the combined throughput of all requests to 8 MiB/s and interrupts delivery for 16 seconds. Playback must continue without pausing or replacing the player item.
+
+```sh
+go run tvos/Tests/buffering.go /tmp/test-playback /path/to/movie.mp4
+```
+
 ## MovieStream artwork
 
 The apps share the ribbon logo in `server/web/mark.svg` and the icon background in `scripts/icon-background.svg`. After editing either SVG, run these commands from the repository root on macOS to regenerate the Mac and browser touch icons, Apple TV layers and Top Shelf images.

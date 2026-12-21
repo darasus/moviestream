@@ -4,10 +4,12 @@ import AVFoundation
 @MainActor
 final class PlaybackSession {
     let player = AVPlayer()
+    var onPreparing: ((Bool) -> Void)?
     private let url: URL
     private let progress: (Double, Double) -> Void
     private let finish: (Bool) -> Void
     private var loader: StreamLoader?
+    private var startup: Task<Void, Never>?
     private var monitor: Task<Void, Never>?
     private var selection: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
@@ -71,12 +73,55 @@ final class PlaybackSession {
                 MainActor.assumeIsolated { self?.failed = true }
             },
         ]
+        player.pause()
         player.replaceCurrentItem(with: item)
         if position > 0 {
             player.seek(to: CMTime(seconds: position, preferredTimescale: 600),
                         toleranceBefore: .zero, toleranceAfter: .zero)
         }
-        player.play()
+        if let loader {
+            prime(item, loader: loader)
+        } else {
+            player.play()
+        }
+    }
+
+    private func prime(_ item: AVPlayerItem, loader: StreamLoader) {
+        onPreparing?(true)
+        startup = Task { [weak self] in
+            defer {
+                if !Task.isCancelled { self?.onPreparing?(false) }
+            }
+            // Wait for a real reserve while paused. AVPlayer alone can
+            // report only a couple seconds even with many more in the loader.
+            let deadline = ContinuousClock.now + .seconds(12)
+            while ContinuousClock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(100))
+                guard !Task.isCancelled, let self, player.currentItem === item,
+                      player.timeControlStatus == .paused, item.status != .failed else { return }
+                guard item.status == .readyToPlay else { continue }
+                loader.configureIfNeeded(duration: item.duration.seconds)
+                let ready = playableSeconds(item)
+                if ready >= StreamLoader.startupSeconds || (ready > 0 && loader.hasStartupBuffer) {
+                    player.playImmediately(atRate: player.defaultRate)
+                    return
+                }
+            }
+            // Some files only supply media after play() is requested.
+            guard !Task.isCancelled, let self, player.currentItem === item else { return }
+            player.play()
+        }
+    }
+
+    private func playableSeconds(_ item: AVPlayerItem) -> Double {
+        let current = player.currentTime().seconds
+        for value in item.loadedTimeRanges {
+            let range = value.timeRangeValue
+            if range.start.seconds <= current + 0.05, range.end.seconds > current {
+                return range.end.seconds - current
+            }
+        }
+        return 0
     }
 
     private func restoreTracks(from old: AVPlayerItem, to item: AVPlayerItem) {
@@ -103,6 +148,8 @@ final class PlaybackSession {
             retry()
             return
         }
+        // A remote Play command or slow metadata can end priming early.
+        if item.status == .readyToPlay { loader?.configureIfNeeded(duration: item.duration.seconds) }
         guard player.timeControlStatus != .paused else {
             stationary = 0
             return
@@ -119,11 +166,8 @@ final class PlaybackSession {
             return
         }
         stationary += 1
-        if stationary == 5, player.reasonForWaitingToPlay == .toMinimizeStalls,
-           item.loadedTimeRanges.contains(where: {
-               let range = $0.timeRangeValue
-               return range.start.seconds <= current && range.end.seconds >= current + 5
-           }) {
+        if stationary >= 2, player.reasonForWaitingToPlay == .toMinimizeStalls,
+           playableSeconds(item) >= (loader?.hasStartupBuffer == true ? 0.5 : 5) {
             player.playImmediately(atRate: player.defaultRate)
         }
         if stationary >= 15 { retry() }
@@ -149,6 +193,9 @@ final class PlaybackSession {
     }
 
     private func clearItem() {
+        startup?.cancel()
+        startup = nil
+        onPreparing?(false)
         selection?.cancel()
         observers.forEach(NotificationCenter.default.removeObserver)
         observers.removeAll()
