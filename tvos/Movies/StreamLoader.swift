@@ -27,7 +27,10 @@ final class StreamLoader: NSObject, @preconcurrency AVAssetResourceLoaderDelegat
     private var sequentialBlocks = 0
     private var frontier: Int64?
     private var bytesPerSecond = 0.0
-    private var nextRead: Int64 = 0
+    private let index = VideoIndex()
+    private var lastLookup: Double?
+    private var lookup: Task<Void, Never>?
+    private var indexedWindow: VideoIndex.Window?
     private var stopped = false
     private var length: Int64 = 0
     private var type = UTType.mpeg4Movie
@@ -67,6 +70,7 @@ final class StreamLoader: NSObject, @preconcurrency AVAssetResourceLoaderDelegat
 
     func stop() {
         stopped = true
+        lookup?.cancel()
         for task in prefetch.values { task.cancel() }
         for request in requests.values { request.cancel() }
         for read in reads.values { read.cancel() }
@@ -115,28 +119,47 @@ final class StreamLoader: NSObject, @preconcurrency AVAssetResourceLoaderDelegat
         }
     }
 
-    // Size the window from the actual MP4 served by the Mac. The original
-    // movie can have a very different bitrate from its prepared copy.
-    func configureIfNeeded(duration: Double) {
-        guard length > 0, bytesPerSecond == 0 else { return }
-        bytesPerSecond = duration.isFinite && duration > 0 ? Double(length) / duration : Double(2 << 20)
-        // A short or low-bitrate movie can be ready after a single block.
-        if frontier == nil, let lastBlock {
-            frontier = lastBlock + Self.blockSize
-            nextRead = lastBlock + Self.blockSize
+    // A subtitle or audio read can be many seconds ahead of the picture.
+    // Use the movie's sample index to follow the playhead, even on a seek
+    // or when AVPlayer has stopped asking for data.
+    func updateBuffer(for item: AVPlayerItem) {
+        let seconds = item.currentTime().seconds
+        guard !stopped, length > 0, lookup == nil, seconds.isFinite, seconds >= 0 else { return }
+        if bytesPerSecond == 0 {
+            let duration = item.duration.seconds
+            bytesPerSecond = duration.isFinite && duration > 0 ? Double(length) / duration : Double(2 << 20)
         }
-        fillWindow()
+        guard seconds != lastLookup else { fillWindow(); return }
+        lastLookup = seconds
+        lookup = Task { [weak self, index] in
+            let window = await index.window(for: item.asset, at: seconds,
+                                            startup: Self.startupSeconds, forward: Self.forwardSeconds)
+            guard !Task.isCancelled, let self else { return }
+            lookup = nil
+            if let window, window.start < length {
+                indexedWindow = window
+                frontier = window.start / Self.blockSize * Self.blockSize
+            } else {
+                // Some assets don't expose sample offsets. Follow sequential
+                // requests and estimate the window using the served file size.
+                indexedWindow = nil
+                if frontier == nil, let lastBlock { frontier = lastBlock + Self.blockSize }
+            }
+            fillWindow()
+        }
     }
 
-    private var windowSize: Int64 {
-        Int64(min(max(bytesPerSecond * Self.forwardSeconds, Double(8 << 20)), Double(144 << 20)))
+    private func windowEnd(from start: Int64) -> Int64 {
+        let size = indexedWindow.map { $0.end - start } ??
+            Int64(min(bytesPerSecond * Self.forwardSeconds, Double(144 << 20)))
+        return min(length, start + min(max(size, 8 << 20), 144 << 20))
     }
 
-    // Only count uninterrupted data directly after the player's reads.
     // AVPlayer's loadedTimeRanges does not include these cached bytes.
     var hasStartupBuffer: Bool {
-        guard bytesPerSecond > 0, let frontier else { return false }
-        let target = min(length, frontier + Int64(min(bytesPerSecond * Self.startupSeconds, Double(48 << 20))))
+        guard bytesPerSecond > 0, let frontier, indexedWindow != nil || lookup == nil else { return false }
+        let estimate = Int64(min(bytesPerSecond * Self.startupSeconds, Double(48 << 20)))
+        let target = min(length, frontier + (48 << 20), indexedWindow?.startupEnd ?? (frontier + estimate))
         var offset = frontier
         while offset < target {
             guard cache[offset] != nil else { return false }
@@ -145,8 +168,12 @@ final class StreamLoader: NSObject, @preconcurrency AVAssetResourceLoaderDelegat
         return true
     }
 
+    var canReprime: Bool {
+        indexedWindow != nil && requests.isEmpty && hasStartupBuffer
+    }
+
     private func readAhead(after start: Int64) {
-        guard start != lastBlock else { return }
+        guard indexedWindow == nil, start != lastBlock else { return }
         sequentialBlocks = lastBlock == start - Self.blockSize ? sequentialBlocks + 1 : 1
         lastBlock = start
         let next = start + Self.blockSize
@@ -157,16 +184,15 @@ final class StreamLoader: NSObject, @preconcurrency AVAssetResourceLoaderDelegat
         } else {
             // Follow actual seeks, not a single faraway metadata read.
             guard sequentialBlocks >= 3 else { return }
-            nextRead = next
         }
         frontier = next
-        nextRead = max(nextRead, next)
         fillWindow()
     }
 
     private func fillWindow() {
-        guard !stopped, bytesPerSecond > 0, let frontier else { return }
-        let end = min(length, frontier + windowSize)
+        guard !stopped, lookup == nil, bytesPerSecond > 0, let frontier else { return }
+        let end = windowEnd(from: frontier)
+        var nextRead = frontier
         // A small pipeline keeps the connection busy between range responses
         // and leaves capacity for high-priority seeks.
         while prefetch.count < 3, nextRead < end {
@@ -176,12 +202,9 @@ final class StreamLoader: NSObject, @preconcurrency AVAssetResourceLoaderDelegat
             prefetch[start] = Task {
                 let success = (try? await read(start)) != nil
                 prefetch[start] = nil
-                if success {
-                    fillWindow()
-                } else if let current = self.frontier, start >= current, start < current + windowSize {
-                    // Retry a missing block when another read makes progress.
-                    nextRead = min(nextRead, start)
-                }
+                // On failure the next playback tick will retry the gap,
+                // even if all three transfers timed out together.
+                if success { fillWindow() }
             }
         }
     }
@@ -206,12 +229,49 @@ final class StreamLoader: NSObject, @preconcurrency AVAssetResourceLoaderDelegat
         let bytes = try await task.value
         if !stopped {
             if cache.count >= Self.cacheBlocks {
-                cache[insertionOrder.removeFirst()] = nil
+                // Keep the entire forward window and recent playback. FIFO
+                // eviction can discard the next block just before it is read.
+                let anchor = frontier ?? 0
+                let protected = (anchor - (24 << 20))..<windowEnd(from: anchor)
+                let index = insertionOrder.firstIndex { !protected.contains($0) } ?? 0
+                cache[insertionOrder.remove(at: index)] = nil
             }
             insertionOrder.append(start)
             // Keep only the payload, not the network buffer's spare capacity.
             cache[start] = bytes.withUnsafeBytes { Data($0) }
         }
         return bytes
+    }
+}
+
+/// Keep synchronous sample lookups off the queue that serves AVFoundation's
+/// resource requests. No video frames need to be decoded to find these offsets.
+private actor VideoIndex {
+    struct Window {
+        let start: Int64
+        let startupEnd: Int64
+        let end: Int64
+    }
+
+    private var track: AVAssetTrack?
+    private var checked = false
+
+    func window(for asset: AVAsset, at seconds: Double, startup: Double, forward: Double) async -> Window? {
+        if !checked {
+            checked = true
+            if let video = try? await asset.loadTracks(withMediaType: .video).first,
+               (try? await video.load(.canProvideSampleCursors)) == true {
+                track = video
+            }
+        }
+        guard let track else { return nil }
+        func sample(_ time: Double) -> AVSampleCursorStorageRange? {
+            track.makeSampleCursor(presentationTimeStamp: CMTime(seconds: time, preferredTimescale: 600))?
+                .currentSampleStorageRange
+        }
+        guard let first = sample(seconds), first.offset >= 0,
+              let ready = sample(seconds + startup), ready.offset >= first.offset,
+              let last = sample(seconds + forward), last.offset >= ready.offset else { return nil }
+        return Window(start: first.offset, startupEnd: ready.offset + ready.length, end: last.offset + last.length)
     }
 }

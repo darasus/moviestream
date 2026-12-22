@@ -32,8 +32,8 @@ func (w limitedWriter) Write(b []byte) (int, error) {
 }
 
 func main() {
-	if len(os.Args) != 3 {
-		log.Fatal("usage: go run tvos/Tests/buffering.go <test-playback> <movie.mp4>")
+	if len(os.Args) != 3 && !(len(os.Args) == 4 && os.Args[3] == "--scan") {
+		log.Fatal("usage: go run tvos/Tests/buffering.go <test-playback> <movie.mp4> [--scan]")
 	}
 	network := &link{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -50,7 +50,8 @@ func main() {
 		}
 	}))
 	defer server.Close()
-	cmd := exec.Command(os.Args[1], server.URL+"/movie.mp4", "--outage")
+	args := append([]string{server.URL + "/movie.mp4", "--outage"}, os.Args[3:]...)
+	cmd := exec.Command(os.Args[1], args...)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
 		log.Fatal(err)

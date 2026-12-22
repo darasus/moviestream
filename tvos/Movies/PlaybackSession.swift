@@ -100,7 +100,7 @@ final class PlaybackSession {
                 guard !Task.isCancelled, let self, player.currentItem === item,
                       player.timeControlStatus == .paused, item.status != .failed else { return }
                 guard item.status == .readyToPlay else { continue }
-                loader.configureIfNeeded(duration: item.duration.seconds)
+                loader.updateBuffer(for: item)
                 let ready = playableSeconds(item)
                 if ready >= StreamLoader.startupSeconds || (ready > 0 && loader.hasStartupBuffer) {
                     player.playImmediately(atRate: player.defaultRate)
@@ -149,7 +149,7 @@ final class PlaybackSession {
             return
         }
         // A remote Play command or slow metadata can end priming early.
-        if item.status == .readyToPlay { loader?.configureIfNeeded(duration: item.duration.seconds) }
+        if item.status == .readyToPlay { loader?.updateBuffer(for: item) }
         guard player.timeControlStatus != .paused else {
             stationary = 0
             return
@@ -169,6 +169,12 @@ final class PlaybackSession {
         if stationary >= 2, player.reasonForWaitingToPlay == .toMinimizeStalls,
            playableSeconds(item) >= (loader?.hasStartupBuffer == true ? 0.5 : 5) {
             player.playImmediately(atRate: player.defaultRate)
+        }
+        // A stalled item can stop requesting bytes despite a full local
+        // buffer. Re-seek once without replacing the item or losing tracks.
+        if stationary == 3, current.isFinite, current > 0, loader?.canReprime == true,
+           playableSeconds(item) < 0.5 {
+            player.seek(to: player.currentTime(), toleranceBefore: .zero, toleranceAfter: .zero)
         }
         if stationary >= 15 { retry() }
     }
