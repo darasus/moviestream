@@ -66,6 +66,16 @@ On macOS 26 or newer, add `--scan` with a high-bitrate movie longer than four an
 go run tvos/Tests/buffering.go /tmp/test-playback /path/to/movie.mp4 --scan
 ```
 
+### Test multitrack playback in the tvOS simulator
+
+Use a booted Apple TV simulator and a high-bitrate movie with at least 90 seconds left at the chosen position. Pick a language tag available for both audio and subtitles. The test runs a muted `AVPlayerViewController`, switches both tracks and checks a full minute of continuous playback after the switch settles. The loopback server interrupts delivery for 16 seconds midway through the check. The script removes its temporary test app on exit.
+
+```sh
+xcrun simctl list devices booted
+SIMULATOR_UDID="<tvOS simulator UDID>" TRACK_LANGUAGE=en START_SECONDS=20 \
+  go run tvos/Tests/buffering.go tvos/Tests/simulator.sh /path/to/movie.mp4
+```
+
 ## MovieStream artwork
 
 The apps share the ribbon logo in `server/web/mark.svg` and the icon background in `scripts/icon-background.svg`. After editing either SVG, run these commands from the repository root on macOS to regenerate the Mac and browser touch icons, Apple TV layers and Top Shelf images.

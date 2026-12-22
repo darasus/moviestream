@@ -17,6 +17,7 @@ final class PlaybackSession {
     private var lastSave = -5.0
     private var retries = 0
     private var stationary = 0
+    private var reprimed = false
     private var advancing = 0
     private var failed = false
     private var finished = false
@@ -61,6 +62,7 @@ final class PlaybackSession {
         }
         failed = false
         stationary = 0
+        reprimed = false
         advancing = 0
         let center = NotificationCenter.default
         observers = [
@@ -152,6 +154,7 @@ final class PlaybackSession {
         if item.status == .readyToPlay { loader?.updateBuffer(for: item) }
         guard player.timeControlStatus != .paused else {
             stationary = 0
+            reprimed = false
             return
         }
         let current = player.currentTime().seconds
@@ -162,6 +165,7 @@ final class PlaybackSession {
             }
             position = current
             stationary = 0
+            reprimed = false
             if abs(current - lastSave) >= 5 { save() }
             return
         }
@@ -172,8 +176,10 @@ final class PlaybackSession {
         }
         // A stalled item can stop requesting bytes despite a full local
         // buffer. Re-seek once without replacing the item or losing tracks.
-        if stationary == 3, current.isFinite, current > 0, loader?.canReprime == true,
+        // A pending range can finish or time out after the third tick.
+        if stationary >= 3, !reprimed, current.isFinite, current > 0, loader?.canReprime == true,
            playableSeconds(item) < 0.5 {
+            reprimed = true
             player.seek(to: player.currentTime(), toleranceBefore: .zero, toleranceAfter: .zero)
         }
         if stationary >= 15 { retry() }

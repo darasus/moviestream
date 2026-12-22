@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 @MainActor
 final class StreamLoader: NSObject, @preconcurrency AVAssetResourceLoaderDelegate {
     private static let blockSize: Int64 = 1 << 20
+    private static let deliverySize = 128 << 10
     private static let cacheBlocks = 192
     static let startupSeconds = 12.0
     private static let forwardSeconds = 45.0
@@ -19,7 +20,7 @@ final class StreamLoader: NSObject, @preconcurrency AVAssetResourceLoaderDelegat
     // Keep room for recent reads and sparse subtitle/index requests outside
     // the forward window. A distant read must not evict a block by modulo.
     private var cache: [Int64: Data] = [:]
-    private var insertionOrder: [Int64] = []
+    private var evictionOrder: [Int64] = []
     private var reads: [Int64: Task<Data, Error>] = [:]
     private var requests: [ObjectIdentifier: Task<Void, Never>] = [:]
     private var prefetch: [Int64: Task<Void, Never>] = [:]
@@ -110,12 +111,20 @@ final class StreamLoader: NSObject, @preconcurrency AVAssetResourceLoaderDelegat
             try Task.checkCancellation()
             if request.isCancelled { return }
             readAhead(after: start)
+            // tvOS repeatedly starts reads at the same older track offsets.
+            // Retain these entry points without promoting an entire scan.
+            if offset == data.requestedOffset, evictionOrder.last != start,
+               let index = evictionOrder.firstIndex(of: start) {
+                evictionOrder.remove(at: index)
+                evictionOrder.append(start)
+            }
             let from = Int(offset - start)
-            let to = min(block.count, Int(end - start))
+            let to = min(block.count, Int(end - start), from + Self.deliverySize)
             data.respond(with: block[from..<to])
-            // Give AVFoundation a chance to cancel an open-ended range
-            // before feeding it the whole in-memory window.
-            if data.currentOffset < end { await Task.yield() }
+            // A yield can immediately resume on the main actor. Give AVKit
+            // time to cancel speculative reads before copying more cached
+            // data. Small sample requests still complete in one pass.
+            if data.currentOffset < end { try await Task.sleep(for: .microseconds(400)) }
         }
     }
 
@@ -233,10 +242,10 @@ final class StreamLoader: NSObject, @preconcurrency AVAssetResourceLoaderDelegat
                 // eviction can discard the next block just before it is read.
                 let anchor = frontier ?? 0
                 let protected = (anchor - (24 << 20))..<windowEnd(from: anchor)
-                let index = insertionOrder.firstIndex { !protected.contains($0) } ?? 0
-                cache[insertionOrder.remove(at: index)] = nil
+                let index = evictionOrder.firstIndex { !protected.contains($0) } ?? 0
+                cache[evictionOrder.remove(at: index)] = nil
             }
-            insertionOrder.append(start)
+            evictionOrder.append(start)
             // Keep only the payload, not the network buffer's spare capacity.
             cache[start] = bytes.withUnsafeBytes { Data($0) }
         }
