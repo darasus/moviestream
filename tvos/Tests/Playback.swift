@@ -13,6 +13,22 @@ struct PlaybackTest {
         fatalError(message)
     }
 
+    // Force sequential reads far beyond the playhead, like a track scan.
+    // These must not displace the video we are about to play.
+    @available(macOS 26, *)
+    nonisolated static func scanAhead(_ asset: AVAsset) async throws {
+        let video = try await asset.loadTracks(withMediaType: .video).first!
+        let reader = try AVAssetReader(asset: asset)
+        reader.timeRange = CMTimeRange(start: CMTime(seconds: 240, preferredTimescale: 600),
+                                       duration: CMTime(seconds: 30, preferredTimescale: 600))
+        let output = AVAssetReaderTrackOutput(track: video, outputSettings: nil)
+        let provider = reader.outputProvider(for: output)
+        try reader.start()
+        var samples = 0
+        while try await provider.next() != nil { samples += 1 }
+        precondition(samples > 0 && reader.status == .completed)
+    }
+
     static func main() async throws {
         let url = URL(string: CommandLine.arguments[1])!
         var lastPosition = 0.0
@@ -36,6 +52,13 @@ struct PlaybackTest {
             // Only the loopback test server implements this control endpoint.
             precondition(url.host == "127.0.0.1")
             try await Task.sleep(for: .seconds(15))
+            if CommandLine.arguments.contains("--scan") {
+                guard #available(macOS 26, *) else { fatalError("--scan requires macOS 26 or newer") }
+                precondition(first.duration.seconds > 270)
+                try await scanAhead(first.asset)
+                precondition(player.currentItem === first && player.timeControlStatus == .playing,
+                             "Playback stalled or reloaded while scanning another part of the movie")
+            }
             let (_, response) = try await URLSession.shared.data(from: url.appendingPathComponent("interrupt"))
             precondition((response as? HTTPURLResponse)?.statusCode == 204)
             let start = player.currentTime().seconds

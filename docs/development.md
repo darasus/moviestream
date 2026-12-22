@@ -60,6 +60,12 @@ To test buffering, use the same executable with a local, high-bitrate MP4 longer
 go run tvos/Tests/buffering.go /tmp/test-playback /path/to/movie.mp4
 ```
 
+On macOS 26 or newer, add `--scan` with a high-bitrate movie longer than four and a half minutes. A second reader scans 30 seconds starting at minute four on the same asset. This simulates a burst of distant track reads. The player must keep its place and continue through the outage using the data cached around the playhead.
+
+```sh
+go run tvos/Tests/buffering.go /tmp/test-playback /path/to/movie.mp4 --scan
+```
+
 ## MovieStream artwork
 
 The apps share the ribbon logo in `server/web/mark.svg` and the icon background in `scripts/icon-background.svg`. After editing either SVG, run these commands from the repository root on macOS to regenerate the Mac and browser touch icons, Apple TV layers and Top Shelf images.
