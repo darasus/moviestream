@@ -17,14 +17,25 @@ dmg="$out/MovieStream.dmg"
 version="$(awk '/^MARKETING_VERSION/ { print $3 }' Version.xcconfig)"
 version="${MOVIESTREAM_VERSION:-$version}"
 identity="${SIGN_IDENTITY:--}"
+# Keep the release architecture independent of the build machine.
+arch="${MOVIESTREAM_ARCH:-$(uname -m)}"
+case "$arch" in
+  arm64) goarch=arm64 ;;
+  x86_64) goarch=amd64 ;;
+  *) echo "Unsupported Mac architecture $arch" >&2; exit 1 ;;
+esac
 build="$(pwd)/build/Swift"
 mkdir -p "$out"
 xcodebuild -quiet -project ../apple/MovieStream.xcodeproj -scheme Mac -configuration Release \
-  -derivedDataPath "$build" -destination "platform=macOS,arch=$(uname -m)" \
+  -derivedDataPath "$build" -destination "generic/platform=macOS" \
+  ARCHS="$arch" ONLY_ACTIVE_ARCH=NO GOARCH="$goarch" \
   CODE_SIGNING_ALLOWED=NO MARKETING_VERSION="$version" build
 product="$build/Build/Products/Release/MovieStream.app"
 test "$(plutil -extract CFBundleShortVersionString raw "$product/Contents/Info.plist")" = "$version"
 test -x "$product/Contents/MacOS/moviestream-server"
+for binary in MovieStream moviestream-server; do
+  lipo "$product/Contents/MacOS/$binary" -verify_arch "$arch"
+done
 rm -rf "$app"
 ditto "$product" "$app"
 # Sign the server inside first, then the app around it.

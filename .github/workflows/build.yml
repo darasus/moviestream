@@ -96,7 +96,7 @@ jobs:
     env:
       MOVIESTREAM_VERSION: ${{ needs.plan.outputs.version }}
     name: iPhone, iPad and Apple TV
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v5
 
@@ -125,7 +125,8 @@ jobs:
     if: inputs.testflight_version == ''
     env:
       MOVIESTREAM_VERSION: ${{ needs.plan.outputs.version }}
-    runs-on: macos-latest
+      MOVIESTREAM_ARCH: arm64
+    runs-on: macos-26-intel
     defaults:
       run:
         working-directory: desktop
@@ -295,8 +296,10 @@ jobs:
     if: >-
       always() && !cancelled() && needs.plan.result == 'success' &&
       github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
-      (inputs.testflight_version != '' || (needs.plan.outputs.publish == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'skipped')))
-    runs-on: macos-latest
+      (inputs.testflight_version != '' || (needs.plan.outputs.publish == 'true' && needs.mobile.result == 'success' &&
+      needs.server.result == 'success' && needs.desktop.result == 'success' &&
+      needs.android.result == 'success' && needs.windows.result == 'success'))
+    runs-on: macos-26-intel
     strategy:
       fail-fast: false
       matrix:
