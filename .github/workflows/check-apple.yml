@@ -1,0 +1,40 @@
+name: Check Apple release destinations
+on:
+  push:
+    branches: [codex/native-release]
+permissions: {}
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check MovieStream platforms from App Store Connect
+        env:
+          KEY: ${{ secrets.ASC_KEY_P8 }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          node --input-type=module <<'JS'
+          import { sign } from 'node:crypto';
+          const encode = o => Buffer.from(JSON.stringify(o)).toString('base64url');
+          const now = Math.floor(Date.now()/1000);
+          const data = encode({alg:'ES256', kid:process.env.KEY_ID, typ:'JWT'}) + '.' +
+            encode({iss:process.env.ISSUER, iat:now, exp:now+60, aud:'appstoreconnect-v1'});
+          const signature = sign('sha256', Buffer.from(data), {
+            key: process.env.KEY, dsaEncoding:'ieee-p1363'
+          }).toString('base64url');
+          async function get(path) {
+            const response = await fetch('https://api.appstoreconnect.apple.com'+path,{headers:{Authorization:'Bearer '+data+'.'+signature},redirect:'error'});
+            const result = await response.json();
+            if (!response.ok) console.log(response.status, result.errors?.map(e=>[e.code,e.title]));
+            return result;
+          }
+          for (const id of ['dev.moviestream.ios','dev.moviestream.tv']) {
+            const apps = await get('/v1/apps?filter[bundleId]='+id)
+            console.log(id,apps.data?.map(x=>[x.id,x.attributes.name]))
+            for(const app of apps.data??[]){
+              const versions = await get('/v1/apps/'+app.id+'/appStoreVersions')
+              console.log(versions.data?.map(v=>[v.attributes.platform,v.attributes.versionString]))
+            }
+          }
+          JS
