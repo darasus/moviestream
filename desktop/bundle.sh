@@ -14,47 +14,25 @@ cd "$(dirname "$0")"
 out="${1:-dist}"
 app="$out/MovieStream.app"
 dmg="$out/MovieStream.dmg"
-# The app's version is Cargo.toml's; the updater compares it with the release tags.
-version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+version="$(awk '/^MARKETING_VERSION/ { print $3 }' Version.xcconfig)"
+version="${MOVIESTREAM_VERSION:-$version}"
 identity="${SIGN_IDENTITY:--}"
-
-cargo build --release
-(cd ../server && CGO_ENABLED=0 go build -trimpath \
-  -ldflags="-s -w -X main.builtInTMDBToken=${TMDB_TOKEN:-}" -o "../desktop/target/release/moviestream" .)
-
+build="$(pwd)/build/Swift"
+mkdir -p "$out"
+xcodebuild -quiet -project ../apple/MovieStream.xcodeproj -scheme Mac -configuration Release \
+  -derivedDataPath "$build" -destination "platform=macOS,arch=$(uname -m)" \
+  CODE_SIGNING_ALLOWED=NO MARKETING_VERSION="$version" build
+product="$build/Build/Products/Release/MovieStream.app"
+test "$(plutil -extract CFBundleShortVersionString raw "$product/Contents/Info.plist")" = "$version"
+test -x "$product/Contents/MacOS/moviestream-server"
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp target/release/moviestream-app "$app/Contents/MacOS/"
-cp target/release/moviestream "$app/Contents/MacOS/"
-# The icon comes from icon/make-icon.swift; run it again after changing the drawing.
-cp icon/MovieStream.icns "$app/Contents/Resources/"
-cat > "$app/Contents/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>CFBundleName</key><string>MovieStream</string>
-  <key>CFBundleDisplayName</key><string>MovieStream</string>
-  <key>CFBundleIdentifier</key><string>dev.moviestream.desktop</string>
-  <key>CFBundleIconFile</key><string>MovieStream</string>
-  <key>CFBundleExecutable</key><string>moviestream-app</string>
-  <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>$version</string>
-  <key>CFBundleVersion</key><string>1</string>
-  <key>LSMinimumSystemVersion</key><string>13.0</string>
-  <key>NSHighResolutionCapable</key><true/>
-  <!-- The player and trailer windows load from the app's own server, over plain HTTP. -->
-  <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
-  <key>NSLocalNetworkUsageDescription</key><string>MovieStream shares your movies with Apple TVs on your network.</string>
-</dict>
-</plist>
-PLIST
+ditto "$product" "$app"
 # Sign the server inside first, then the app around it.
 if [ "$identity" = "-" ]; then
-  codesign --force --sign - "$app/Contents/MacOS/moviestream"
+  codesign --force --sign - "$app/Contents/MacOS/moviestream-server"
   codesign --force --sign - "$app"
 else
-  codesign --force --options runtime --timestamp --sign "$identity" "$app/Contents/MacOS/moviestream"
+  codesign --force --options runtime --timestamp --sign "$identity" "$app/Contents/MacOS/moviestream-server"
   codesign --force --options runtime --timestamp --sign "$identity" "$app"
 fi
 codesign --verify --deep --strict "$app"

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -94,8 +95,9 @@ func (l *Library) prepare(m *Movie) {
 	start := time.Now()
 	log.Printf("Preparing %q: %s", m.Title, describePlan(m))
 
-	err := l.runFFmpeg(m, prepareArgs(m, partial, false))
-	if err != nil && needsVideoTranscode(m.Probe.video()) && !l.replaced(m) {
+	hardware := runtime.GOOS == "darwin"
+	err := l.runFFmpeg(m, prepareArgs(m, partial, !hardware))
+	if err != nil && hardware && needsVideoTranscode(m.Probe.video()) && !l.replaced(m) {
 		log.Printf("Hardware video encoder failed (%v); trying the software one", err)
 		l.mu.Lock()
 		m.Progress, m.Started = 0, time.Now()

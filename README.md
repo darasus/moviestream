@@ -12,6 +12,8 @@
 
 Choose a movie folder on your Mac. MovieStream finds posters, prepares files for playback and remembers where you stopped. Pause on the TV and pick up on your laptop.
 
+The Mac client now builds with SwiftUI, AppKit and AVKit. **Native app previews** are available to build for iPhone, iPad, Android, Android TV and Windows. See the [native build and testing guide](docs/native-apps.md).
+
 <details>
 <summary><strong>Explore the library</strong></summary>
 
@@ -110,4 +112,4 @@ Set the `TMDB_TOKEN` environment variable to supply or override the built-in TMD
 
 [![Build](https://github.com/darasus/moviestream/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/darasus/moviestream/actions/workflows/build.yml)
 
-[Mac app](desktop/) · [Apple TV app](tvos/) · [Go server](server/) · [Developer guide](docs/development.md) · [Releases](https://github.com/darasus/moviestream/releases)
+[Mac app](apple/Mac/) · [Apple TV app](tvos/) · [Go server](server/) · [Developer guide](docs/development.md) · [Releases](https://github.com/darasus/moviestream/releases)

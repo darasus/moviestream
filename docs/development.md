@@ -6,13 +6,18 @@ Run commands from the repository root unless a step specifies another folder.
 
 | Component | Built with | Purpose |
 | --- | --- | --- |
-| [desktop](../desktop/) | Rust and [GPUI](https://www.gpui.rs) | Runs the server, manages local files and plays movies on Mac |
+| [apple](../apple/) | SwiftUI, AppKit and AVKit | Mac library host and player, iPhone and iPad clients |
+| [android](../android/) | Kotlin, Compose and Media3 | Android phone, tablet and TV playback |
+| [windows](../windows/) | C# and WinUI 3 | Windows x64 host and player |
+| [desktop](../desktop/) | Swift, shell and Xcode configuration | Mac tests, version, signing and DMG packaging |
 | [tvos](../tvos/) | SwiftUI and AVKit | Finds servers over Bonjour and plays movies on Apple TV |
 | [server](../server/) | Go and FFmpeg | Scans the library, serves the browser player and keeps watch history |
 
+See the [native build and testing guide](native-apps.md) for the preview targets.
+
 ## The Mac app
 
-Install Rust, Go, Xcode and FFmpeg. Build the Mac app and disk image with the bundle script.
+Install Xcode, Go 1.22 or later and FFmpeg. Build the Mac app and disk image with the bundle script.
 
 ```sh
 (cd desktop && ./bundle.sh)
@@ -20,11 +25,19 @@ Install Rust, Go, Xcode and FFmpeg. Build the Mac app and disk image with the bu
 
 The script creates `desktop/dist/MovieStream.app` and `desktop/dist/MovieStream.dmg`. Each build workflow also attaches a DMG.
 
-To run against a temporary folder selection during development, first build the server where the Mac app expects it.
+Open the **Mac** scheme in `apple/MovieStream.xcodeproj` or run the bundled executable. The app uses the existing `dev.moviestream.desktop` identifier and reads `~/Library/Application Support/MovieStream/settings.json`. A folder passed as the first argument applies to the current session. Set `MOVIESTREAM_PROFILE` to an isolated directory to keep settings, history and cache separate and listen on loopback only. Only one host can bind the same port.
 
 ```sh
-(cd server && go build -o moviestream .)
-(cd desktop && cargo run -- ~/Movies)
+desktop/dist/MovieStream.app/Contents/MacOS/MovieStream ~/Movies
+```
+
+The previous Rust sources remain available under `desktop/src` for reference. The Mac build and release workflows use Swift exclusively for the desktop client. The Go server and FFmpeg continue to handle media preparation and streaming.
+
+Run these checks before shipping. The integration suite uses a temporary folder, loopback and a generated silent video. It exercises the real Go server and AVKit player and requires a graphical Mac session.
+
+```sh
+desktop/test.sh
+desktop/test.sh --integration
 ```
 
 ### Signing and updates
@@ -97,10 +110,10 @@ The [build workflow](../.github/workflows/build.yml) runs on pushes to `master`,
 
 ## Releases
 
-Bump `version` in `desktop/Cargo.toml`, merge the change to `master` and check out the merged commit. The release tag must match the app version or the workflow will reject it.
+Bump `MARKETING_VERSION` in `desktop/Version.xcconfig`, merge the change to `master` and check out the merged commit. The release tag must match the app version or the workflow will reject it.
 
 ```sh
-version=$(sed -n 's/^version = "\(.*\)"/v\1/p' desktop/Cargo.toml | head -1)
+version=$(awk '/^MARKETING_VERSION/ { print "v" $3 }' desktop/Version.xcconfig)
 git tag "$version" && git push origin "$version"
 ```
 

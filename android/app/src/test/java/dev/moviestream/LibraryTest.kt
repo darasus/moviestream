@@ -1,0 +1,30 @@
+package dev.moviestream
+
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class LibraryTest {
+    @Test fun addressNormalization() {
+        assertEquals("http://server.local:8765", serverAddress(" server.local "))
+        assertEquals("http://192.168.1.20:8922", serverAddress("http://192.168.1.20:8922/"))
+        assertEquals("http://[::1]:8765", serverAddress("[::1]"))
+        assertTrue(runCatching { serverAddress("file:///bad") }.isFailure)
+        assertTrue(runCatching { serverAddress("http://host:99999") }.isFailure)
+    }
+
+    private fun episode(number: Int): Movie = Movie.parse(JSONObject("""
+        {"id":"$number","title":"River $number","streamURL":"/stream/$number","thumbURL":"/thumb/$number",
+         "status":"ready","duration":120,"position":${number * 15},"episode":{"seriesID":"abc",
+         "series":"River","first":${number == 1},"label":"S01E0$number"}}
+    """))
+
+    @Test fun groupsEpisodesWithoutLosingProgress() {
+        val movies = listOf(episode(1), episode(2))
+        assertEquals(listOf(episode(1)), movies.titles("", "All"))
+        assertEquals(2, movies.titles("", "Unwatched").size)
+        assertEquals(episode(2), movies.titles("e02", "All").single())
+        assertEquals(30.0, episode(2).position, 0.001)
+        assertEquals("/thumb/2", episode(2).poster)
+    }
+}

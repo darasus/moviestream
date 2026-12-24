@@ -182,7 +182,7 @@ struct MovieDetailView: View {
         } catch {
             guard !Task.isCancelled else { return }
             playWhenReady = false
-            preparationError = "Can’t reach the movie. Check that the Mac is still sharing."
+            preparationError = "Can’t reach the movie. Check that the computer is still sharing."
         }
     }
 

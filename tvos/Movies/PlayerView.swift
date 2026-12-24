@@ -22,7 +22,7 @@ struct PlayerView: View {
             Button("Try Again") { attempt += 1 }
             Button("Cancel", role: .cancel, action: onFinish)
         } message: {
-            Text("Check that the Mac is still sharing and both devices are on the same network.")
+            Text("Check that the computer is still sharing and both devices are on the same network.")
         }
     }
 }
@@ -71,7 +71,8 @@ private struct SystemPlayer: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {}
 
     static func dismantleUIViewController(_ controller: AVPlayerViewController, coordinator: PlaybackSession) {
-        coordinator.stop()
+        // The last progress report updates the library after SwiftUI has removed the view.
+        Task { @MainActor in coordinator.stop() }
     }
 
     private func metadata(_ id: AVMetadataIdentifier, _ value: String) -> AVMetadataItem {
