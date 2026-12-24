@@ -6,11 +6,24 @@ const data = encode({alg:'ES256', kid:process.env.KEY_ID, typ:'JWT'}) + '.' +
 const signature = sign('sha256', Buffer.from(data), {
   key: process.env.KEY, dsaEncoding:'ieee-p1363'
 }).toString('base64url');
+// The workflow polls again on exit 2 with a fresh short-lived token.
+// Authentication, configuration and rejected builds must fail immediately.
 async function get(path) {
-  const response = await fetch('https://api.appstoreconnect.apple.com'+path,{headers:{Authorization:'Bearer '+data+'.'+signature},redirect:'error'});
-  const result = await response.json();
-  if (!response.ok) console.log(response.status, result.errors?.map(e=>[e.code,e.title]));
-  return result;
+  try {
+    const response = await fetch('https://api.appstoreconnect.apple.com' + path, {
+      headers: { Authorization: 'Bearer ' + data + '.' + signature },
+      redirect: 'error',
+      signal: AbortSignal.timeout(25000)
+    });
+    if (!response.ok) {
+      console.error("App Store Connect returned HTTP", response.status);
+      process.exit([408, 429].includes(response.status) || response.status >= 500 ? 2 : 1);
+    }
+    return await response.json();
+  } catch (error) {
+    console.error("Retrying App Store Connect status after", error.cause?.code || error.name);
+    process.exit(2);
+  }
 }
 const [platform, version, build] = process.argv.slice(2);
 const result = await get('/v1/builds?filter[app]=6846042195&include=preReleaseVersion,buildBetaDetail&sort=-uploadedDate&limit=20');
@@ -26,6 +39,6 @@ for (const row of result.data) {
   const beta = related('buildBetaDetail');
   console.log(platform, version, build, state, beta?.internalBuildState, beta?.externalBuildState);
   if (row.attributes.expired || ['INVALID', 'FAILED'].includes(state)) process.exit(1);
-  if (state === 'VALID' && ['IN_BETA_TESTING', 'READY_FOR_BETA_TESTING', 'READY_FOR_BETA_SUBMISSION'].includes(beta?.internalBuildState)) process.exit(0);
+  if (state === 'VALID' && beta?.internalBuildState === 'IN_BETA_TESTING') process.exit(0);
 }
 process.exit(2);
