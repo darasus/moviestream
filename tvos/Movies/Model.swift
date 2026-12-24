@@ -34,6 +34,13 @@ struct Movie: Codable, Identifiable, Hashable {
     let streamURL: String
     let thumbURL: String
 
+    var file: String?
+    var fileTitle: String?
+    var format: String?
+    var plan: String?
+    var manualMatch: Bool?
+    var trailerURL: String?
+
     // From TMDB, when the server has a key and found the movie.
     var overview: String?
     var tagline: String?

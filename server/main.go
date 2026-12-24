@@ -33,6 +33,8 @@ func main() {
 	prepareAll := flag.Bool("prepare-all", true,
 		"convert every file Apple TV can't play as is, in the background, once it has stopped changing for a minute; "+
 			"with -prepare-all=false, a file is converted the first time it's opened")
+	loopback := flag.Bool("loopback", false, "serve only this computer and disable network discovery")
+	reportReady := flag.Bool("report-ready", false, "print the bound port and local addresses to stdout when ready")
 	stopWithStdin := flag.Bool("stop-with-stdin", false,
 		"shut down when standard input closes (used by the desktop app, so the server never outlives it)")
 	flag.Usage = func() {
@@ -54,7 +56,7 @@ func main() {
 	}
 	for _, tool := range []string{"ffmpeg", "ffprobe"} {
 		if _, err := exec.LookPath(tool); err != nil {
-			log.Fatalf("%s not found. Install it with: brew install ffmpeg", tool)
+			log.Fatalf("%s not found. Install FFmpeg and add its bin directory to PATH", tool)
 		}
 	}
 	for _, dir := range []string{*cache, *data} {
@@ -63,6 +65,15 @@ func main() {
 		}
 	}
 
+	host := ""
+	if *loopback {
+		host = "127.0.0.1"
+	}
+	ln, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(*port)))
+	if err != nil {
+		log.Fatalf("can't listen on port %d: %v", *port, err)
+	}
+	*port = ln.Addr().(*net.TCPAddr).Port
 	tmdb := NewTMDB(tmdbToken(), *cache)
 	if !tmdb.Enabled() {
 		log.Printf("No TMDB key in this build: movies keep the titles in their file names, with no covers or descriptions")
@@ -74,11 +85,12 @@ func main() {
 	go lib.PrepareWorker()
 	go lib.MetaWorker()
 
-	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", *port))
-	if err != nil {
-		log.Fatalf("can't listen on port %d: %v", *port, err)
+	stopAdvertising := func() {}
+	ips := []string{host}
+	if !*loopback {
+		stopAdvertising = advertise(*name, *port)
+		ips = localIPv4s()
 	}
-	stopAdvertising := advertise(*name, *port)
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
@@ -100,10 +112,12 @@ func main() {
 	}()
 
 	log.Printf("%q is serving %d movies", *name, lib.Count())
-	for _, ip := range localIPv4s() {
+	if *reportReady {
+		fmt.Println(strconv.Itoa(*port) + " " + strings.Join(ips, " "))
+	}
+	for _, ip := range ips {
 		log.Printf("  In a browser: http://%s:%d", ip, *port)
 	}
-	log.Printf("  On Apple TV: open the Movies app; it finds this server by itself")
 
 	if err := http.Serve(ln, newHandler(lib, *name)); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
@@ -143,7 +157,7 @@ func defaultName() string {
 // so the TV app can find it without typing an address.
 func advertise(name string, port int) (stop func()) {
 	if _, err := exec.LookPath("dns-sd"); err != nil {
-		log.Printf("dns-sd not found: the TV app won't find this server by itself; enter its address there")
+		log.Printf("dns-sd not found: enter the server address manually on your devices")
 		return func() {}
 	}
 	cmd := exec.Command("dns-sd", "-R", name, serviceType, "local", strconv.Itoa(port), "path=/")

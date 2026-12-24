@@ -6,7 +6,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"syscall"
 )
 
 // A rename within the library leaves the inode, length and modification
@@ -14,8 +13,8 @@ import (
 // include the volume's device number, which can change after a remount.
 func (l *Library) movieID(info fs.FileInfo, rel string) string {
 	key := rel
-	if stat, ok := info.Sys().(*syscall.Stat_t); ok && stat.Ino != 0 {
-		key = fmt.Sprintf("%d:%d:%d", stat.Ino, info.Size(), info.ModTime().UnixNano())
+	if id := fileID(info, filepath.Join(l.root, rel)); id != 0 {
+		key = fmt.Sprintf("%d:%d:%d", id, info.Size(), info.ModTime().UnixNano())
 	}
 	return "v2-" + shortHash(l.root+"\x00"+key)
 }

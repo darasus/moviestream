@@ -12,3 +12,10 @@ xcuserdata/
 *.xcuserstate
 DerivedData/
 build/
+
+# Native clients
+/android/.gradle/
+/android/.kotlin/
+/android/local.properties
+/windows/bin/
+/windows/obj/

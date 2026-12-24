@@ -1,0 +1,99 @@
+name: MovieStream
+options:
+  deploymentTarget:
+    iOS: "17.0"
+    macOS: "13.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+targetTemplates:
+  Client:
+    type: application
+    sources:
+      - Shared
+      - ../tvos/Movies/Model.swift
+      - ../tvos/Movies/Stores.swift
+      - ../tvos/Movies/PlaybackSession.swift
+      - ../tvos/Movies/StreamLoader.swift
+      - path: ../server/web/horizon.jpg
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_NAME: MovieStream
+    info:
+      path: ${target_name}/Info.plist
+      properties:
+        CFBundleDisplayName: MovieStream
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSLocalNetworkUsageDescription: MovieStream connects to your movie library over your home network.
+        NSBonjourServices: [_moviestream._tcp]
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+          NSAllowsArbitraryLoads: true
+targets:
+  iOS:
+    templates: [Client]
+    platform: iOS
+    sources:
+      - iOS
+      - ../tvos/Movies/PlayerView.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.moviestream.tv
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      properties:
+        UILaunchScreen: {}
+        ITSAppUsesNonExemptEncryption: false
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight, UIInterfaceOrientationPortraitUpsideDown]
+  Mac:
+    templates: [Client]
+    platform: macOS
+    configFiles:
+      Debug: ../desktop/Version.xcconfig
+      Release: ../desktop/Version.xcconfig
+    sources:
+      - Mac
+      - path: ../desktop/icon/MovieStream.icns
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.moviestream.desktop
+        ENABLE_APP_SANDBOX: NO
+    info:
+      properties:
+        NSLocalNetworkUsageDescription: MovieStream shares your selected library with devices on your home network.
+        CFBundleIconFile: MovieStream
+        LSApplicationCategoryType: public.app-category.video
+    postBuildScripts:
+      - name: Embed Go media server
+        basedOnDependencyAnalysis: false
+        script: |
+          set -eu
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+          cd "$SRCROOT/../server"
+          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.builtInTMDBToken=${TMDB_TOKEN:-}" -o "$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/moviestream-server" .
+          codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" "$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/moviestream-server"
+  ClientUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.moviestream.ios.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: iOS
+    dependencies:
+      - target: iOS
+schemes:
+  iOS:
+    build:
+      targets:
+        iOS: all
+    test:
+      targets: [ClientUITests]

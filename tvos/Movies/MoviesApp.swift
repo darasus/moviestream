@@ -39,7 +39,7 @@ struct ServerPickerView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("Connect to your library")
                         .font(.system(size: 72, weight: .bold))
-                    Text("Open MovieStream on a Mac connected to the same network as this Apple TV.")
+                    Text("Open MovieStream on a computer connected to the same network as this Apple TV.")
                         .font(.callout)
                         .foregroundStyle(.white.opacity(0.78))
                         .frame(maxWidth: 850, alignment: .leading)

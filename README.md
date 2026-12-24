@@ -1,7 +1,7 @@
 ![MovieStream](docs/moviestream.webp)
 
 <p align="center">
-  <strong>Stream movies from your Mac to Apple TV or a browser on your home network.</strong>
+  <strong>Stream movies from Mac or Windows to your phone, tablet, TV or browser.</strong>
 </p>
 
 <p align="center">
@@ -11,6 +11,8 @@
 </p>
 
 Choose a movie folder on your Mac. MovieStream finds posters, prepares files for playback and remembers where you stopped. Pause on the TV and pick up on your laptop.
+
+The Mac client now builds with SwiftUI, AppKit and AVKit. Find native previews for Windows and Android on [GitHub Releases](https://github.com/darasus/moviestream/releases/latest) and Apple devices in TestFlight. See the [native build and testing guide](docs/native-apps.md).
 
 <details>
 <summary><strong>Explore the library</strong></summary>
@@ -31,8 +33,10 @@ On Mac, press <kbd>⌘</kbd> + <kbd>F</kbd> to search. In a browser, press <kbd>
 
 | Where to watch | How to connect |
 | --- | --- |
-| **Apple TV** | Open TestFlight with the Apple Account invited to test MovieStream. Install and launch the app, then select your Mac. Bonjour finds it automatically. |
-| **Phone, tablet or laptop** | Open the address shown in **Settings → Sharing** on your Mac. Use **Open in Browser** to watch on the Mac itself. |
+| **iPhone, iPad and Apple TV** | Open TestFlight with the Apple Account invited to test MovieStream. Install and launch the app, then select your Mac. Bonjour finds it automatically. |
+| **Android and Android TV** | Install [MovieStream.apk](https://github.com/darasus/moviestream/releases/latest/download/MovieStream.apk). Choose your server and approve future updates in the app. |
+| **Windows x64** | Run the [Setup.exe installer](https://github.com/darasus/moviestream/releases/latest), then connect to a server or share a folder. This preview is unsigned. It checks for updates at launch. |
+| **Browser** | Open the address shown in **Settings → Sharing** on your Mac. Use **Open in Browser** to watch on the Mac itself. |
 
 > [!NOTE]
 > Anyone on your network can watch without a password. MovieStream uses plain HTTP, so share only on a trusted network. **Stop Sharing** or quit the Mac app to take your library offline.
@@ -108,6 +112,6 @@ Set the `TMDB_TOKEN` environment variable to supply or override the built-in TMD
 
 ## Development
 
-[![Build](https://github.com/darasus/moviestream/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/darasus/moviestream/actions/workflows/build.yml)
+[![Build](https://github.com/darasus/moviestream/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/darasus/moviestream/actions/workflows/build.yml)
 
-[Mac app](desktop/) · [Apple TV app](tvos/) · [Go server](server/) · [Developer guide](docs/development.md) · [Releases](https://github.com/darasus/moviestream/releases)
+[Mac app](apple/Mac/) · [Apple TV app](tvos/) · [Go server](server/) · [Developer guide](docs/development.md) · [Releases](https://github.com/darasus/moviestream/releases)

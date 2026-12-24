@@ -11,25 +11,33 @@ final class AppModel: ObservableObject {
 
     private let serverKey = "server"
 
-    init() {
-        if let data = UserDefaults.standard.data(forKey: serverKey) {
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        if let data = defaults.data(forKey: serverKey) {
             server = try? JSONDecoder().decode(Server.self, from: data)
         }
     }
 
     var api: API? { server.map(API.init) }
 
-    func connect(_ server: Server) {
+    func connect(_ server: Server, remember: Bool = true) {
         self.server = server
         movies = []
         loadError = nil
-        UserDefaults.standard.set(try? JSONEncoder().encode(server), forKey: serverKey)
+        if remember {
+            defaults.set(try? JSONEncoder().encode(server), forKey: serverKey)
+        } else {
+            defaults.removeObject(forKey: serverKey)
+        }
     }
 
     func forgetServer() {
         server = nil
+        loadError = nil
         movies = []
-        UserDefaults.standard.removeObject(forKey: serverKey)
+        defaults.removeObject(forKey: serverKey)
     }
 
     func refresh() async {
@@ -37,11 +45,14 @@ final class AppModel: ObservableObject {
         isLoading = true
         defer { isLoading = false }
         do {
-            movies = try await api.movies()
+            let result = try await api.movies()
+            guard api.server == server, !Task.isCancelled else { return }
+            movies = result
             loadError = nil
             await moveLocalProgressToServer(api)
         } catch is CancellationError {
         } catch {
+            guard api.server == server, !Task.isCancelled else { return }
             loadError = "Can't reach “\(api.server.name)”. Is the server running on your computer?"
         }
     }
@@ -97,7 +108,7 @@ final class AppModel: ObservableObject {
     private func moveLocalProgressToServer(_ api: API) async {
         struct Entry: Decodable { var position: Double; var duration: Double }
         let key = "watchProgress"
-        guard let data = UserDefaults.standard.data(forKey: key),
+        guard let data = defaults.data(forKey: key),
               let entries = try? JSONDecoder().decode([String: Entry].self, from: data)
         else { return }
         for (id, entry) in entries {
@@ -106,7 +117,7 @@ final class AppModel: ObservableObject {
             else { continue }
             update(updated)
         }
-        UserDefaults.standard.removeObject(forKey: key)
+        defaults.removeObject(forKey: key)
     }
 }
 

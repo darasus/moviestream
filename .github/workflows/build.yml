@@ -1,30 +1,48 @@
 name: Build
-
-# Runs when something lands on master (a merged pull request or a direct push),
-# and on demand from the Actions tab.
-# Pushing a version tag (git tag v0.2.0 && git push origin v0.2.0) runs the same
-# checks and then publishes a GitHub Release with MovieStream.dmg for the Mac, and
-# uploads the Apple TV app to TestFlight. The tag must match the version in
-# desktop/Cargo.toml. Signing, notarization and TestFlight need repository secrets;
-# scripts/setup-signing.sh and scripts/setup-testflight.sh set them (see the README).
 on:
+  pull_request:
+    branches: [main]
   push:
-    branches: [master]
-    tags: ["v*"]
+    branches: [main]
   workflow_dispatch:
     inputs:
       testflight_version:
-        description: "TestFlight only (e.g. 0.7.1). Leave blank for a normal build."
+        description: "TestFlight only, e.g. 0.8.0. Leave blank for a full release on main."
         required: false
         type: string
 
 permissions:
   contents: read
 
+concurrency:
+  group: moviestream-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ inputs.testflight_version || steps.next.outputs.version }}
+      code: ${{ steps.next.outputs.code }}
+      publish: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && steps.next.outputs.published == 'false' && inputs.testflight_version == '' }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - id: next
+        run: |
+          if [[ "$GITHUB_REF" == refs/heads/main && "$(git rev-parse origin/main)" != "$GITHUB_SHA" ]]; then
+            echo "::error::This run has been superseded on main"
+            exit 1
+          fi
+          python3 scripts/release-version.py | tee -a "$GITHUB_OUTPUT"
+
   server:
     name: Server (Go)
+    needs: plan
     if: inputs.testflight_version == ''
+    env:
+      MOVIESTREAM_VERSION: ${{ needs.plan.outputs.version }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -55,7 +73,7 @@ jobs:
       # MovieStream's TMDB key goes into the binaries, so they show covers and descriptions.
       - name: Build binaries
         env:
-          TMDB_TOKEN: ${{ secrets.TMDB_TOKEN }}
+          TMDB_TOKEN: ${{ needs.plan.outputs.publish == 'true' && secrets.TMDB_TOKEN || '' }}
         run: |
           mkdir -p ../dist
           for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do
@@ -72,8 +90,12 @@ jobs:
           name: moviestream-server
           path: dist/
 
-  tvos:
-    name: Apple TV app
+  mobile:
+    needs: plan
+    if: inputs.testflight_version == ''
+    env:
+      MOVIESTREAM_VERSION: ${{ needs.plan.outputs.version }}
+    name: iPhone, iPad and Apple TV
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
@@ -84,6 +106,10 @@ jobs:
       - name: Install the tvOS platform if it's missing
         run: xcodebuild -showsdks | grep -q appletvsimulator || xcodebuild -downloadPlatform tvOS
 
+      - name: Build iOS
+        run: |
+          xcodebuild -quiet -project apple/MovieStream.xcodeproj -scheme iOS \
+            -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
       - name: Build
         working-directory: tvos
         run: |
@@ -93,84 +119,12 @@ jobs:
             -destination "generic/platform=tvOS Simulator" \
             CODE_SIGNING_ALLOWED=NO
 
-  # On a version tag or a TestFlight dispatch, archive the TV app using the App Store Connect
-  # API key (Xcode creates the certificate and profile), and upload it to TestFlight.
-  testflight:
-    name: Apple TV app to TestFlight
-    if: github.ref_type == 'tag' || inputs.testflight_version != ''
-    runs-on: macos-latest
-    outputs:
-      build: ${{ steps.upload.outputs.build }}
-    steps:
-      - uses: actions/checkout@v5
-
-      - name: Install the tvOS platform if it's missing
-        run: xcodebuild -showsdks | grep -q appletvos || xcodebuild -downloadPlatform tvOS
-
-      - name: Archive and upload
-        id: upload
-        working-directory: tvos
-        env:
-          TESTFLIGHT_VERSION: ${{ inputs.testflight_version }}
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        shell: bash
-        run: |
-          version="${TESTFLIGHT_VERSION:-${GITHUB_REF_NAME#v}}"
-          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::Use a numeric version like 0.7.1."
-            exit 1
-          fi
-          if [ -z "$ASC_KEY_P8" ] || [ -z "$APPLE_TEAM_ID" ]; then
-            if [ -n "$TESTFLIGHT_VERSION" ]; then
-              echo "::error::TestFlight upload requires App Store Connect secrets."
-              exit 1
-            fi
-            echo "::warning::No App Store Connect secrets: the Apple TV app isn't uploaded to TestFlight."
-            exit 0
-          fi
-          key="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
-          printf '%s\n' "$ASC_KEY_P8" > "$key"
-          auth=(-allowProvisioningUpdates
-            -authenticationKeyPath "$key"
-            -authenticationKeyID "$ASC_KEY_ID"
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID")
-          # Every upload needs a new build number; the run number (and attempt) always grows.
-          build="${{ github.run_number }}.${{ github.run_attempt }}"
-          # Archive unsigned and let the export sign it: an automatically signed archive wants a
-          # development profile, which needs a registered Apple TV; the export only needs the
-          # App Store distribution certificate and profile, which Xcode creates through the key.
-          xcodebuild archive -quiet \
-            -project Movies.xcodeproj -scheme Movies \
-            -destination "generic/platform=tvOS" \
-            -archivePath "$RUNNER_TEMP/MovieStream.xcarchive" \
-            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGNING_ALLOWED=NO \
-            MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$build"
-          cat > "$RUNNER_TEMP/export.plist" <<PLIST
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0"><dict>
-            <key>method</key><string>app-store-connect</string>
-            <key>destination</key><string>upload</string>
-            <key>teamID</key><string>$APPLE_TEAM_ID</string>
-            <key>signingStyle</key><string>automatic</string>
-            <key>manageAppVersionAndBuildNumber</key><false/>
-          </dict></plist>
-          PLIST
-          xcodebuild -exportArchive \
-            -archivePath "$RUNNER_TEMP/MovieStream.xcarchive" \
-            -exportOptionsPlist "$RUNNER_TEMP/export.plist" \
-            -exportPath "$RUNNER_TEMP/export" \
-            "${auth[@]}"
-          rm "$key"
-          echo "build=$build" >> "$GITHUB_OUTPUT"
-          echo "Uploaded MovieStream TV $version ($build) to TestFlight" >> "$GITHUB_STEP_SUMMARY"
-
   desktop:
-    name: Desktop app (Rust)
+    name: Desktop app (Swift)
+    needs: plan
     if: inputs.testflight_version == ''
+    env:
+      MOVIESTREAM_VERSION: ${{ needs.plan.outputs.version }}
     runs-on: macos-latest
     defaults:
       run:
@@ -178,45 +132,19 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # The app updates itself by comparing its own version with the release tag.
-      - name: Check the tag matches Cargo.toml
-        if: github.ref_type == 'tag'
-        run: |
-          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
-          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME doesn't match desktop/Cargo.toml version $version. Bump the version first."
-            exit 1
-          fi
-
       - uses: actions/setup-go@v6
         with:
           go-version-file: server/go.mod
           cache: false
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      - name: Test Swift desktop features
+        run: ./test.sh
 
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: desktop
-
-      # GPUI compiles its Metal shaders at build time; newer Xcode ships the compiler separately.
-      - name: Install the Metal shader compiler if it's missing
-        run: xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
-
-      - name: Check formatting
-        run: cargo fmt --check
-
-      - name: Lint
-        run: cargo clippy --all-targets -- -D warnings
-
-      - name: Test
-        run: cargo test
-
-      # Releases are signed with the Developer ID and notarized when the secrets are set, so
-      # they open without warnings and can update themselves. Other builds are signed ad hoc.
-      - name: Build MovieStream.dmg
+      - name: Package preview
+        if: needs.plan.outputs.publish != 'true'
+        run: ./bundle.sh
+      - name: Sign, notarize and verify MovieStream.dmg
+        if: needs.plan.outputs.publish == 'true'
         env:
           MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
           MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
@@ -226,15 +154,8 @@ jobs:
           TMDB_TOKEN: ${{ secrets.TMDB_TOKEN }}
         shell: bash
         run: |
-          if [ "$GITHUB_REF_TYPE" != tag ]; then
-            ./bundle.sh
-            exit 0
-          fi
-          if [ -z "$MAC_CSC_LINK" ] || [ -z "$APPLE_ID" ]; then
-            echo "::warning::No Apple signing secrets: this release is signed ad hoc and can't update itself."
-            ./bundle.sh
-            exit 0
-          fi
+          set -euo pipefail
+          : "${MAC_CSC_LINK:?}" "${APPLE_ID:?}" "${APPLE_APP_SPECIFIC_PASSWORD:?}" "${APPLE_TEAM_ID:?}"
           # A keychain of our own for the certificate, removed with the runner.
           keychain="$RUNNER_TEMP/signing.keychain-db"
           keychain_password="$(openssl rand -base64 24)"
@@ -266,43 +187,235 @@ jobs:
             exit 1
           fi
           xcrun stapler staple dist/MovieStream.dmg
+          xcrun stapler validate dist/MovieStream.dmg
           spctl --assess --type open --context context:primary-signature --verbose dist/MovieStream.dmg
+
+      - name: Exercise signed download verification and in-place update
+        if: needs.plan.outputs.publish == 'true'
+        run: |
+          dmg=dist/MovieStream.dmg
+          jq -n --arg tag "v$MOVIESTREAM_VERSION" --arg digest "sha256:$(shasum -a 256 "$dmg" | cut -d' ' -f1)" \
+            --argjson size "$(stat -f %z "$dmg")" \
+            '{tag_name:$tag,assets:[{name:"MovieStream.dmg",browser_download_url:"https://github.com/",digest:$digest,size:$size}]}' > "$RUNNER_TEMP/feed.json"
+          swiftc ../apple/Mac/LibraryFiles.swift ../apple/Mac/Updates.swift Tests/UpdateInstall.swift -o "$RUNNER_TEMP/check-install"
+          "$RUNNER_TEMP/check-install" dist/MovieStream.app "$RUNNER_TEMP/feed.json" "$dmg"
 
       - uses: actions/upload-artifact@v5
         with:
           name: moviestream-macos
           path: desktop/dist/MovieStream.dmg
 
+  android:
+    needs: plan
+    if: inputs.testflight_version == ''
+    env:
+      MOVIESTREAM_VERSION: ${{ needs.plan.outputs.version }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Test phone, tablet and TV application
+        working-directory: android
+        run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug
+      - name: Sign and verify APK and app bundle
+        if: needs.plan.outputs.publish == 'true'
+        working-directory: android
+        env:
+          ANDROID_VERSION_CODE: ${{ needs.plan.outputs.code }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          export ANDROID_KEYSTORE="$RUNNER_TEMP/release.p12"
+          trap 'rm -f "$ANDROID_KEYSTORE"' EXIT
+          printf %s "${ANDROID_KEYSTORE_BASE64:?}" | base64 -d > "$ANDROID_KEYSTORE"
+          ./gradlew --no-daemon assembleRelease bundleRelease
+          mkdir dist
+          cp app/build/outputs/apk/release/app-release.apk dist/MovieStream.apk
+          cp app/build/outputs/bundle/release/app-release.aab dist/MovieStream.aab
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs dist/MovieStream.apk
+          jarsigner -verify dist/MovieStream.aab | grep 'jar verified'
+      - uses: actions/upload-artifact@v5
+        if: needs.plan.outputs.publish == 'true'
+        with:
+          name: moviestream-android
+          path: android/dist/
+          if-no-files-found: error
+
+  windows:
+    needs: plan
+    if: inputs.testflight_version == ''
+    env:
+      MOVIESTREAM_VERSION: ${{ needs.plan.outputs.version }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: server/go.mod
+          cache: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Test Windows file identity and library operations
+        working-directory: server
+        run: go test ./...
+      - name: Publish self-contained WinUI build
+        run: |
+          dotnet publish windows/MovieStream.csproj -c Release -r win-x64 -o build/windows -p:Version=$env:MOVIESTREAM_VERSION
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($exe in @("MovieStream.exe", "moviestream-server.exe")) {
+            if (!(Test-Path "build/windows/$exe")) { throw "Missing $exe" }
+          }
+      - name: Create Windows installer and update feed
+        run: |
+          dotnet tool install --tool-path tools vpk --version 1.2.161
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./tools/vpk pack -u MovieStream -v $env:MOVIESTREAM_VERSION -p build/windows -e MovieStream.exe -o dist
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path dist/releases.win.json)) { throw "Missing Velopack feed" }
+          if (!(Test-Path dist/*-Setup.exe)) { throw "Missing installer" }
+          if (!(Test-Path dist/*-full.nupkg)) { throw "Missing update package" }
+      - uses: actions/upload-artifact@v5
+        with:
+          name: moviestream-windows
+          path: |
+            dist/*-Setup.exe
+            dist/*-full.nupkg
+            dist/releases.win.json
+          if-no-files-found: error
+
+  testflight:
+    name: TestFlight (${{ matrix.platform }})
+    needs: [plan, server, desktop, mobile, android, windows]
+    if: >-
+      always() && !cancelled() && needs.plan.result == 'success' &&
+      github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      (inputs.testflight_version != '' || (needs.plan.outputs.publish == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'skipped')))
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: iOS
+            project: apple/MovieStream.xcodeproj
+            scheme: iOS
+            api: IOS
+          - platform: tvOS
+            project: tvos/Movies.xcodeproj
+            scheme: Movies
+            api: TV_OS
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install tvOS if missing
+        if: matrix.platform == 'tvOS'
+        run: xcodebuild -showsdks | grep -q appletvos || xcodebuild -downloadPlatform tvOS
+      - name: Archive and upload
+        env:
+          version: ${{ needs.plan.outputs.version }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Use a numeric version like 0.7.1."
+            exit 1
+          fi
+          : "${ASC_KEY_P8:?}" "${APPLE_TEAM_ID:?}"
+          trap 'rm -f "$key"' EXIT
+          key="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$key"
+          auth=(-allowProvisioningUpdates
+            -authenticationKeyPath "$key"
+            -authenticationKeyID "$ASC_KEY_ID"
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          # Every upload needs a new build number; the run number (and attempt) always grows.
+          build="${{ github.run_number }}.${{ github.run_attempt }}"
+          # Archive unsigned and let the export sign it: an automatically signed archive wants a
+          # development profile, which needs a registered Apple TV; the export only needs the
+          # App Store distribution certificate and profile, which Xcode creates through the key.
+          xcodebuild archive -quiet \
+            -project "${{ matrix.project }}" -scheme "${{ matrix.scheme }}" \
+            -destination "generic/platform=${{ matrix.platform }}" \
+            -archivePath "$RUNNER_TEMP/MovieStream.xcarchive" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGNING_ALLOWED=NO \
+            MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$build"
+          cat > "$RUNNER_TEMP/export.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$APPLE_TEAM_ID</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/MovieStream.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/export.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            "${auth[@]}"
+          echo "Uploaded MovieStream ${{ matrix.platform }} $version ($build) to TestFlight" >> "$GITHUB_STEP_SUMMARY"
+      - name: Confirm TestFlight processing
+        env:
+          KEY: ${{ secrets.ASC_KEY_P8 }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          for i in {1..40}; do
+            status=0
+            node scripts/check-testflight.mjs "${{ matrix.api }}" "$VERSION" "$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" || status=$?
+            if [[ "$status" == 0 ]]; then exit 0; fi
+            if [[ "$status" == 1 ]]; then exit 1; fi
+            sleep 30
+          done
+          echo "::error::Timed out waiting for Apple to process this build"
+          exit 1
+
   release:
-    name: Publish release
-    if: github.ref_type == 'tag'
-    needs: [server, tvos, desktop, testflight]
+    name: Publish release and update feeds
+    needs: [plan, server, desktop, mobile, android, windows, testflight]
+    if: needs.plan.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v5
         with:
-          name: moviestream-macos
+          pattern: moviestream-*
+          merge-multiple: true
           path: release
-
-      - name: Create the release
+      - name: Publish verified artifacts at the merged commit
         env:
           GH_TOKEN: ${{ github.token }}
-          TV_BUILD: ${{ needs.testflight.outputs.build }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.plan.outputs.version }}
         run: |
-          {
-            echo "**Mac:** download MovieStream.dmg, open it and drag MovieStream to Applications. After that it updates itself."
-            echo
-            if [ -n "$TV_BUILD" ]; then
-              echo "**Apple TV:** version ${GITHUB_REF_NAME#v} (build $TV_BUILD) is in TestFlight. Open TestFlight on the Apple TV to install or update MovieStream."
-            else
-              echo "**Apple TV:** not uploaded to TestFlight for this release."
-            fi
-          } > notes.md
-          gh release create "$GITHUB_REF_NAME" release/MovieStream.dmg \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "MovieStream $GITHUB_REF_NAME" \
-            --notes "$(cat notes.md)" \
-            --generate-notes \
-            --verify-tag
+          set -euo pipefail
+          cd release
+          for asset in MovieStream.dmg MovieStream.apk MovieStream.aab *-Setup.exe *-full.nupkg releases.win.json moviestream-{linux,darwin}-{amd64,arm64}.tar.gz; do
+            test -s "$asset"
+          done
+          sha256sum * > ../SHA256SUMS
+          cat > ../notes.md <<EOF
+          * **Mac** — Install MovieStream.dmg once. The signed, notarized app checks for updates and installs them on quit or restart.
+          * **iPhone, iPad and Apple TV** — Open MovieStream TV in TestFlight with your tester account.
+          * **Android and Android TV** — Install MovieStream.apk. Approve future updates in the app.
+          * **Windows x64** — Run the Setup.exe installer. MovieStream will offer new versions at launch. This preview has no Authenticode signature.
+          * **Standalone server** — Extract the archive for your OS and CPU.
+
+          The AAB, update package and JSON feed are for distribution and updates. Use the APK or Windows installer for a first install.
+          EOF
+          gh release create "v$VERSION" ./* ../SHA256SUMS --target "$GITHUB_SHA" --latest \
+            --title "MovieStream $VERSION" --notes "$(cat ../notes.md)" --generate-notes
+          gh api "repos/$GH_REPO/releases/latest" | jq -e --arg v "v$VERSION" \
+            '.tag_name == $v and any(.assets[]; .name == "MovieStream.dmg" and (.digest | startswith("sha256:")))'
