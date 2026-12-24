@@ -64,4 +64,4 @@ dotnet publish windows/MovieStream.csproj -c Release -r win-x64 -o build/windows
 & .\build\windows\MovieStream.exe
 ```
 
-Keep the publish directory together. The main executable needs its DLLs, resources and `moviestream-server.exe`. The [native workflow](../.github/workflows/native.yml) builds these previews without changing signing or publishing for the current Mac and TV releases.
+Keep the publish directory together. The main executable needs its DLLs, resources and `moviestream-server.exe`. For automatic updates use the installer from the [release workflow](../.github/workflows/build.yml).

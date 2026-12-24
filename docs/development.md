@@ -42,7 +42,7 @@ desktop/test.sh --integration
 
 ### Signing and updates
 
-Official releases since 0.2.0 are signed with a Developer ID and notarized by Apple. Users of 0.1.0 (Movies Server) need to download the latest version once. Local builds and workflow builds of `master` use ad hoc signatures by default. They cannot update themselves, and macOS may require approval under **System Settings → Privacy & Security → Open Anyway** on another Mac.
+Official releases since 0.2.0 are signed with a Developer ID and notarized by Apple. Users of 0.1.0 (Movies Server) need to download the latest version once. Local builds and pull request builds use ad hoc signatures by default. They cannot update themselves, and macOS may require approval under **System Settings → Privacy & Security → Open Anyway** on another Mac.
 
 Before installing an update, MovieStream checks the DMG against the SHA-256 digest on GitHub, verifies that the DMG and bundled app share the installed app's Apple developer team, and checks that the version matches the release.
 
@@ -100,24 +100,21 @@ swift tvos/scripts/make_icons.swift tvos/Movies
 
 ## Build pipeline
 
-The [build workflow](../.github/workflows/build.yml) runs on pushes to `master`, including merged pull requests. You can also start it from the [Actions tab](https://github.com/darasus/moviestream/actions/workflows/build.yml).
-
-| Job | Checks | Build output |
-| --- | --- | --- |
-| Server | Formatting, `go vet` and tests | macOS and Linux binaries for arm64 and x86-64 in `moviestream-server` |
-| Apple TV | tvOS Simulator build | Unsigned simulator app |
-| Desktop | Formatting, Clippy and tests | `MovieStream.dmg` in `moviestream-macos` |
+The [Build workflow](../.github/workflows/build.yml) tests pull requests to `main` without distribution credentials. It runs Go formatting, vet and tests, Swift desktop tests, Apple simulator builds, Android unit tests and lint, and Windows server tests. It also builds the Mac disk image and Windows installer.
 
 ## Releases
 
-Bump `MARKETING_VERSION` in `desktop/Version.xcconfig`, merge the change to `master` and check out the merged commit. The release tag must match the app version or the workflow will reject it.
+A push or merge to `main` automatically builds and releases the merged commit. No tag push is needed. The version is the greater of the floor in `desktop/Version.xcconfig` and the highest stable tag with its patch incremented. Raise the floor for a new minor or major series. Android uses major × 1,000,000 + minor × 1,000 + patch for in-place upgrades.
 
-```sh
-version=$(awk '/^MARKETING_VERSION/ { print "v" $3 }' desktop/Version.xcconfig)
-git tag "$version" && git push origin "$version"
-```
+Release jobs sign the APK and AAB and sign and notarize the Mac disk image. Once all targets build, Xcode uploads both Apple clients. TestFlight processing must succeed before the [GitHub release](https://github.com/darasus/moviestream/releases) publishes the Mac DMG, Android packages, Windows installer and Velopack feed, four Go archives and SHA-256 checksums. The Windows preview is unsigned. A tester account is required for Apple mobile and TV builds.
 
-A version tag runs the same checks, then publishes [release notes and MovieStream.dmg](https://github.com/darasus/moviestream/releases). With the credentials below, the workflow signs and notarizes the DMG and uploads the matching Apple TV version to TestFlight. The release notes include the TestFlight build number. Release downloads are public.
+Use **Re-run failed jobs** on the failed run to retry. For a fresh build of the latest commit, dispatch Build on `main`. A commit with a stable release tag is checked again without publishing another version. Runs on the same branch are serialized. While a release runs, GitHub may combine pending pushes into a single release of the latest commit.
+
+### Android and Windows
+
+Keep a secure offline backup of the original Android signing key. Supply a Base64-encoded PKCS#12 keystore with alias `moviestream` in `ANDROID_KEYSTORE_BASE64` and its password in `ANDROID_KEYSTORE_PASSWORD`. Replacing the key prevents existing installations from upgrading. The APK checks GitHub Releases and verifies the version, size and digest before handing installation to Android. Approve the system prompt on phones, tablets or TVs. Distribute this APK directly. The AAB is a separate artifact for store submission.
+
+Use the Windows Setup.exe asset for installation. Velopack reads `releases.win.json` and downloads the matching full package from the latest GitHub release when the user chooses **Update and restart**.
 
 ### Mac signing
 
@@ -127,22 +124,22 @@ Export your Developer ID Application certificate from **Keychain Access → My C
 ./scripts/setup-signing.sh ~/Downloads/Certificates.p12
 ```
 
-The script asks for the export password, Apple ID and an [app-specific password](https://account.apple.com). It checks them with Apple and stores `MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` as repository secrets. Without them, the release uses ad hoc signing and cannot update itself.
+The script asks for the export password, Apple ID and an [app-specific password](https://account.apple.com). It checks them with Apple and stores `MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` as repository secrets. Missing signing credentials stop publication.
 
 To sign a local build with your keychain identity, run `(cd desktop && SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./bundle.sh)`.
 
 ### TestFlight
 
-To upload only the Apple TV app from a pushed branch, run the Build workflow with a TestFlight version. This skips the Mac and standalone server builds and leaves the public release unchanged.
+To upload both Apple clients without changing the public GitHub release, specify a TestFlight version on the main branch.
 
 ```sh
-gh workflow run build.yml --ref "$(git branch --show-current)" -f testflight_version=0.7.1
+gh workflow run build.yml --ref main -f testflight_version=0.8.0
 ```
 
 For initial setup, follow these steps.
 
 1. Register the bundle ID `dev.moviestream.tv` at [Apple Developer](https://developer.apple.com/account/resources/identifiers/list).
-2. In [App Store Connect](https://appstoreconnect.apple.com/apps), create a tvOS app with that bundle ID and a unique store name. The app appears as MovieStream on the TV.
+2. In [App Store Connect](https://appstoreconnect.apple.com/apps), create an app with that bundle ID and add both tvOS and iOS platforms. Set the app ID in `scripts/check-testflight.mjs`. The app appears as MovieStream on the TV.
 3. Add testers to an internal TestFlight group with automatic distribution.
 4. Under **Users and Access → Integrations → Team Keys**, create an Admin key and download its `.p8` file. Run the setup script with the file path.
 
@@ -150,7 +147,7 @@ For initial setup, follow these steps.
 ./scripts/setup-testflight.sh ~/Downloads/AuthKey_XXXXXXXXXX.p8
 ```
 
-The script checks the key with Apple and stores `ASC_KEY_P8`, `ASC_KEY_ID` and `ASC_ISSUER_ID`. Without these secrets, the workflow still publishes the DMG and notes that it skipped the Apple TV upload.
+The script checks the key with Apple and stores `ASC_KEY_P8`, `ASC_KEY_ID` and `ASC_ISSUER_ID`. Missing credentials stop publication.
 
 ### TMDB
 

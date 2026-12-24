@@ -15,8 +15,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: moviestream-${{ github.event_name == 'pull_request' && github.run_id || github.ref }}
-  cancel-in-progress: false
+  group: moviestream-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   plan:
@@ -187,7 +187,18 @@ jobs:
             exit 1
           fi
           xcrun stapler staple dist/MovieStream.dmg
+          xcrun stapler validate dist/MovieStream.dmg
           spctl --assess --type open --context context:primary-signature --verbose dist/MovieStream.dmg
+
+      - name: Exercise signed download verification and in-place update
+        if: needs.plan.outputs.publish == 'true'
+        run: |
+          dmg=dist/MovieStream.dmg
+          jq -n --arg tag "v$MOVIESTREAM_VERSION" --arg digest "sha256:$(shasum -a 256 "$dmg" | cut -d' ' -f1)" \
+            --argjson size "$(stat -f %z "$dmg")" \
+            '{tag_name:$tag,assets:[{name:"MovieStream.dmg",browser_download_url:"https://github.com/",digest:$digest,size:$size}]}' > "$RUNNER_TEMP/feed.json"
+          swiftc ../apple/Mac/LibraryFiles.swift ../apple/Mac/Updates.swift Tests/UpdateInstall.swift -o "$RUNNER_TEMP/check-install"
+          "$RUNNER_TEMP/check-install" dist/MovieStream.app "$RUNNER_TEMP/feed.json" "$dmg"
 
       - uses: actions/upload-artifact@v5
         with:
@@ -209,7 +220,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Test phone, tablet and TV application
         working-directory: android
-        run: ./gradlew testDebugUnitTest lintDebug assembleDebug
+        run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug
       - name: Sign and verify APK and app bundle
         if: needs.plan.outputs.publish == 'true'
         working-directory: android
@@ -405,6 +416,6 @@ jobs:
           The AAB, update package and JSON feed are for distribution and updates. Use the APK or Windows installer for a first install.
           EOF
           gh release create "v$VERSION" ./* ../SHA256SUMS --target "$GITHUB_SHA" --latest \
-            --title "MovieStream $VERSION" --notes-file ../notes.md --generate-notes
+            --title "MovieStream $VERSION" --notes "$(cat ../notes.md)" --generate-notes
           gh api "repos/$GH_REPO/releases/latest" | jq -e --arg v "v$VERSION" \
             '.tag_name == $v and any(.assets[]; .name == "MovieStream.dmg" and (.digest | startswith("sha256:")))'
