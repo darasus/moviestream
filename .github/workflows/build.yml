@@ -366,19 +366,42 @@ jobs:
             -exportOptionsPlist "$RUNNER_TEMP/export.plist" \
             -exportPath "$RUNNER_TEMP/export" \
             "${auth[@]}"
+          echo "$build" > "$RUNNER_TEMP/build-${{ matrix.api }}.txt"
           echo "Uploaded MovieStream ${{ matrix.platform }} $version ($build) to TestFlight" >> "$GITHUB_STEP_SUMMARY"
-      - name: Confirm TestFlight processing
+      - uses: actions/upload-artifact@v5
+        with:
+          name: build-${{ matrix.api }}
+          path: ${{ runner.temp }}/build-${{ matrix.api }}.txt
+          if-no-files-found: error
+          overwrite: true
+
+  processing:
+    name: Verify TestFlight (${{ matrix.api }})
+    needs: [plan, testflight]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [IOS, TV_OS]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          name: build-${{ matrix.api }}
+      - name: Confirm internal TestFlight distribution
         env:
           KEY: ${{ secrets.ASC_KEY_P8 }}
           KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ISSUER: ${{ secrets.ASC_ISSUER_ID }}
           VERSION: ${{ needs.plan.outputs.version }}
         run: |
+          build=$(cat "build-${{ matrix.api }}.txt")
+          [[ "$build" =~ ^[0-9]+\.[0-9]+$ ]]
           for i in {1..40}; do
             status=0
-            node scripts/check-testflight.mjs "${{ matrix.api }}" "$VERSION" "$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" || status=$?
+            node scripts/check-testflight.mjs "${{ matrix.api }}" "$VERSION" "$build" || status=$?
             if [[ "$status" == 0 ]]; then exit 0; fi
-            if [[ "$status" == 1 ]]; then exit 1; fi
+            if [[ "$status" != 2 ]]; then exit "$status"; fi
             sleep 30
           done
           echo "::error::Timed out waiting for Apple to process this build"
@@ -386,7 +409,7 @@ jobs:
 
   release:
     name: Publish release and update feeds
-    needs: [plan, server, desktop, mobile, android, windows, testflight]
+    needs: [plan, server, desktop, mobile, android, windows, testflight, processing]
     if: needs.plan.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
