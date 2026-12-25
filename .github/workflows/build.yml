@@ -298,7 +298,7 @@ jobs:
             }
             $metadata = Join-Path $env:RUNNER_TEMP 'signing.json'
             @{
-              Endpoint = 'https://weu.codesigning.azure.net'
+              Endpoint = 'https://neu.codesigning.azure.net'
               CodeSigningAccountName = $env:SIGNING_ACCOUNT
               CertificateProfileName = $env:SIGNING_PROFILE
             } | ConvertTo-Json | Set-Content -Encoding utf8NoBOM -LiteralPath $metadata

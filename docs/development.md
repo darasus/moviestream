@@ -120,10 +120,11 @@ Use the Windows Setup.exe asset for installation. Velopack reads `releases.win.j
 
 Use Azure CLI, GitHub CLI and jq. Sign in with `az login` and check `az account show` before provisioning. The [setup script](../scripts/setup-windows-signing.sh) uses the active subscription and the MovieStream repository.
 
-1. Run `./scripts/setup-windows-signing.sh --create-basic` once. This creates a **billed** Basic Artifact Signing account in West Europe and assigns the signed-in user the identity verifier role on the account. The script stops if it finds an unrelated account.
+1. Run `./scripts/setup-windows-signing.sh --create-basic` once. This creates a **billed** Basic Artifact Signing account in North Europe and assigns the signed-in user the identity verifier role on the account. The script stops if it finds an unrelated account.
 2. In [Azure Portal](https://portal.azure.com/), open the account and select **Identity validations**. Submit a **Public Trust** organization request with the registered business details and complete Microsoft’s verification. See [Microsoft’s setup guide](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart).
-3. After approval, run `./scripts/setup-windows-signing.sh --configure VALIDATION_ID` with the approved identity validation ID. This creates the public trust profile, grants a managed identity the signer role on that profile alone, and sets the five `WINDOWS_SIGNING_*` GitHub variables. No signing key is stored in the repository.
-4. The managed identity trusts the immutable GitHub OIDC subject for this repository’s `main` branch. Velopack signs and timestamps binaries during packaging. The workflow checks the installer, embedded executables, publisher and feed digest before uploading the release assets. A signing failure blocks publication.
+3. While approval is pending, run `./scripts/setup-windows-signing.sh --connect` to configure the managed identity and GitHub variables without granting signing access.
+4. After approval, run `./scripts/setup-windows-signing.sh --configure VALIDATION_ID` with the approved identity validation ID. This creates the public trust profile, grants a managed identity the signer role on that profile alone, and sets the five `WINDOWS_SIGNING_*` GitHub variables. No signing key is stored in the repository.
+5. The managed identity trusts the immutable GitHub OIDC subject for this repository’s `main` branch. Velopack signs and timestamps binaries during packaging. The workflow checks the installer, embedded executables, publisher and feed digest before uploading the release assets. A signing failure blocks publication.
 
 ### Mac signing
 

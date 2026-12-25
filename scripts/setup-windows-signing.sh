@@ -5,9 +5,9 @@ set -euo pipefail
 
 fail() { echo "$*" >&2; exit 1; }
 case "${1:-}" in
-  --create-basic) [[ $# == 1 ]] || fail "No additional arguments expected" ;;
+  --create-basic|--connect) [[ $# == 1 ]] || fail "No additional arguments expected" ;;
   --configure) [[ $# == 2 && -n "$2" ]] || fail "Supply the approved identity validation ID" ;;
-  *) fail "Usage: $0 --create-basic | --configure VALIDATION_ID" ;;
+  *) fail "Usage: $0 --create-basic | --connect | --configure VALIDATION_ID" ;;
 esac
 export AZURE_CORE_ONLY_SHOW_ERRORS=true
 az account get-access-token --output none || fail "Sign in with az login first."
@@ -21,7 +21,7 @@ group=rg-moviestream-signing
 account="moviestream-${subscription:0:8}"
 profile=moviestream-windows
 identity=moviestream-release
-region=westeurope
+region=northeurope
 az extension show -n artifact-signing -o none 2>/dev/null || az extension add -n artifact-signing
 
 if [[ "$1" == --create-basic ]]; then
@@ -40,8 +40,8 @@ if [[ "$1" == --create-basic ]]; then
 fi
 
 resource=$(az artifact-signing show -g "$group" -n "$account" -o json)
-jq -e '.location == "westeurope" and .provisioningState == "Succeeded"' <<<"$resource" >/dev/null ||
-  fail "Expected a provisioned West Europe account."
+jq -e --arg region "$region" '.location == $region and .provisioningState == "Succeeded"' <<<"$resource" >/dev/null ||
+  fail "Expected a provisioned North Europe account."
 scope=$(jq -er .id <<<"$resource")
 if [[ "$1" == --create-basic ]]; then
   user=$(az ad signed-in-user show --query id -o tsv)
@@ -52,15 +52,17 @@ if [[ "$1" == --create-basic ]]; then
   exit 0
 fi
 
-profiles=$(az artifact-signing certificate-profile list -g "$group" --account-name "$account" -o json)
-if ! jq -e --arg name "$profile" 'any(.[]; .name == $name)' <<<"$profiles" >/dev/null; then
-  az artifact-signing certificate-profile create -g "$group" --account-name "$account" \
-    -n "$profile" --profile-type PublicTrust --identity-validation-id "$2" -o none
+if [[ "$1" == --configure ]]; then
+  profiles=$(az artifact-signing certificate-profile list -g "$group" --account-name "$account" -o json)
+  if ! jq -e --arg name "$profile" 'any(.[]; .name == $name)' <<<"$profiles" >/dev/null; then
+    az artifact-signing certificate-profile create -g "$group" --account-name "$account" \
+      -n "$profile" --profile-type PublicTrust --identity-validation-id "$2" -o none
+  fi
+  certificate=$(az artifact-signing certificate-profile show -g "$group" --account-name "$account" -n "$profile" -o json)
+  jq -e --arg id "$2" '.profileType == "PublicTrust" and .identityValidationId == $id and .status == "Active"' \
+    <<<"$certificate" >/dev/null || fail "The requested public trust profile isn't active."
+  profileScope=$(jq -er .id <<<"$certificate")
 fi
-certificate=$(az artifact-signing certificate-profile show -g "$group" --account-name "$account" -n "$profile" -o json)
-jq -e --arg id "$2" '.profileType == "PublicTrust" and .identityValidationId == $id and .status == "Active"' \
-  <<<"$certificate" >/dev/null || fail "The requested public trust profile isn't active."
-profileScope=$(jq -er .id <<<"$certificate")
 
 # Keep the release identity dedicated to this repository and branch.
 identities=$(az identity list -g "$group" -o json)
@@ -80,12 +82,18 @@ elif ! jq -e --arg sub "$subject" --arg iss "$issuer" --arg aud "$audience" \
     <<<"$credentials" >/dev/null; then
   fail "Unexpected federated credentials on the release identity."
 fi
-az role assignment create --role "Artifact Signing Certificate Profile Signer" --scope "$profileScope" \
-  --assignee-object-id "$(jq -er .principalId <<<"$principal")" --assignee-principal-type ServicePrincipal -o none
+if [[ "$1" == --configure ]]; then
+  az role assignment create --role "Artifact Signing Certificate Profile Signer" --scope "$profileScope" \
+    --assignee-object-id "$(jq -er .principalId <<<"$principal")" --assignee-principal-type ServicePrincipal -o none
+fi
 
 gh variable set WINDOWS_SIGNING_CLIENT_ID -R "$repo" --body "$(jq -er .clientId <<<"$principal")"
 gh variable set WINDOWS_SIGNING_TENANT_ID -R "$repo" --body "$tenant"
 gh variable set WINDOWS_SIGNING_SUBSCRIPTION_ID -R "$repo" --body "$subscription"
 gh variable set WINDOWS_SIGNING_ACCOUNT -R "$repo" --body "$account"
+if [[ "$1" == --connect ]]; then
+  echo "GitHub trust configured. Run --configure after Microsoft approves the organization."
+  exit 0
+fi
 gh variable set WINDOWS_SIGNING_PROFILE -R "$repo" --body "$profile"
 echo "The GitHub release identity is configured for $profile."
