@@ -35,7 +35,7 @@ Search with <kbd>⌘</kbd> + <kbd>F</kbd> on Mac or <kbd>Ctrl</kbd> + <kbd>F</kb
 | --- | --- |
 | **iPhone, iPad and Apple TV** | Open TestFlight with the Apple Account invited to test MovieStream. Install and launch the app, then select your Mac. Bonjour finds it automatically. |
 | **Android and Android TV** | Install [MovieStream.apk](https://github.com/darasus/moviestream/releases/latest/download/MovieStream.apk). Choose your server and approve future updates in the app. |
-| **Windows x64** | Run the [Setup.exe installer](https://github.com/darasus/moviestream/releases/latest), then connect to a server or share a folder. Releases through 0.8.1 are unsigned. On signed builds, check the publisher in the installer’s Digital Signatures tab. The app checks for updates at launch. |
+| **Windows x64** | Run the [Setup.exe installer](https://github.com/darasus/moviestream/releases/latest), then connect to a server or share a folder. Windows builds are unsigned previews until signing is enabled. Check the release notes for the signing status. The app checks for updates at launch. |
 | **Browser** | Open the address shown in **Settings → Sharing** on your Mac. Use **Open in Browser** to watch on the Mac itself. |
 
 > [!NOTE]

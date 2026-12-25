@@ -109,9 +109,9 @@ The [Build workflow](../.github/workflows/build.yml) tests pull requests to `mai
 
 ## Releases
 
-A push or merge to `main` automatically builds the merged commit. Until `WINDOWS_SIGNING_PROFILE` is configured, the workflow builds previews and pauses automatic publication across all platforms. TestFlight-only dispatches remain available. Once the profile is configured, pushes to `main` release automatically. Include `[skip release]` in the head commit message to run the build checks without publishing or uploading to TestFlight. No tag push is needed. The version is the greater of the floor in `desktop/Version.xcconfig` and the highest stable tag with its patch incremented. Raise the floor for a new minor or major series. Android uses major × 1,000,000 + minor × 1,000 + patch for in-place upgrades.
+A push or merge to `main` automatically builds and releases the merged commit. Include `[skip release]` in the head commit message to run the build checks without publishing or uploading to TestFlight. No tag push is needed. The version is the greater of the floor in `desktop/Version.xcconfig` and the highest stable tag with its patch incremented. Raise the floor for a new minor or major series. Android uses major × 1,000,000 + minor × 1,000 + patch for in-place upgrades.
 
-Release jobs sign the APK and AAB and sign and notarize the Mac disk image. Once all targets build, Xcode uploads both Apple clients. TestFlight processing must succeed before the [GitHub release](https://github.com/darasus/moviestream/releases) publishes the Mac DMG, Android packages, Windows installer, Velopack feed and SHA-256 checksums. Windows release builds require Azure Artifact Signing. Pull request previews remain unsigned. A tester account is required for Apple mobile and TV builds.
+Release jobs sign the APK and AAB and sign and notarize the Mac disk image. Once all targets build, Xcode uploads both Apple clients. TestFlight processing must succeed before the [GitHub release](https://github.com/darasus/moviestream/releases) publishes the Mac DMG, Android packages, Windows installer, Velopack feed and SHA-256 checksums. Until `WINDOWS_SIGNING_PROFILE` is set, releases include an explicitly unsigned Windows preview. Once configured, Azure signing and verification must succeed before publishing. Pull request previews remain unsigned. A tester account is required for Apple mobile and TV builds.
 
 Use **Re-run failed jobs** on the failed run to retry. For a fresh build of the latest commit, dispatch Build on `main`. A commit with a stable release tag is checked again without publishing another version. Runs on the same branch are serialized. While a release runs, GitHub may combine pending pushes into a single release of the latest commit.
 
@@ -122,6 +122,8 @@ Keep a secure offline backup of the original Android signing key. Supply a Base6
 Use the Windows Setup.exe asset for installation. Velopack reads `releases.win.json` and downloads the matching full package from the latest GitHub release when the user chooses **Update and restart**.
 
 ### Windows signing
+
+Only set `WINDOWS_SIGNING_PROFILE` after the certificate profile is active. The workflow never retries a failed signing operation as an unsigned build.
 
 Use Azure CLI, GitHub CLI and jq. Sign in with `az login` and check `az account show` before provisioning. The [setup script](../scripts/setup-windows-signing.sh) uses the active subscription and the MovieStream repository.
 

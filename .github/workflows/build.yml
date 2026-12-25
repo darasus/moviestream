@@ -24,11 +24,7 @@ jobs:
     outputs:
       version: ${{ inputs.testflight_version || steps.next.outputs.version }}
       code: ${{ steps.next.outputs.code }}
-      publish: >-
-        ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
-            !contains(github.event.head_commit.message, '[skip release]') &&
-            steps.next.outputs.published == 'false' && inputs.testflight_version == '' &&
-            vars.WINDOWS_SIGNING_PROFILE != '' }}
+      publish: ${{ !contains(github.event.head_commit.message, '[skip release]') && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && steps.next.outputs.published == 'false' && inputs.testflight_version == '' }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -40,11 +36,6 @@ jobs:
             exit 1
           fi
           python3 scripts/release-version.py | tee -a "$GITHUB_OUTPUT"
-      - name: Explain paused publishing
-        if: github.ref == 'refs/heads/main' && inputs.testflight_version == '' && vars.WINDOWS_SIGNING_PROFILE == ''
-        run: |
-          echo '::notice::Building previews only. Configure WINDOWS_SIGNING_PROFILE to enable signed releases.'
-          echo 'Publication is paused until the Windows signing profile is configured. See [Windows signing](https://github.com/darasus/moviestream/blob/main/docs/development.md#windows-signing).' >> "$GITHUB_STEP_SUMMARY"
 
   mobile:
     needs: plan
@@ -202,6 +193,9 @@ jobs:
     if: inputs.testflight_version == ''
     env:
       MOVIESTREAM_VERSION: ${{ needs.plan.outputs.version }}
+      SIGN_WINDOWS: ${{ needs.plan.outputs.publish == 'true' && vars.WINDOWS_SIGNING_PROFILE != '' }}
+    outputs:
+      signed: ${{ steps.package.outputs.signed }}
     permissions:
       contents: read
       id-token: write
@@ -226,21 +220,22 @@ jobs:
       - name: Install Windows packager
         run: dotnet tool install --tool-path tools vpk --version 1.2.161
       - name: Authenticate to Azure Artifact Signing
-        if: needs.plan.outputs.publish == 'true'
+        if: env.SIGN_WINDOWS == 'true'
         uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
         with:
           client-id: ${{ vars.WINDOWS_SIGNING_CLIENT_ID }}
           tenant-id: ${{ vars.WINDOWS_SIGNING_TENANT_ID }}
           subscription-id: ${{ vars.WINDOWS_SIGNING_SUBSCRIPTION_ID }}
       - name: Package and verify Windows installer and updates
+        id: package
         env:
-          PUBLISH: ${{ needs.plan.outputs.publish }}
           SIGNING_ACCOUNT: ${{ vars.WINDOWS_SIGNING_ACCOUNT }}
           SIGNING_PROFILE: ${{ vars.WINDOWS_SIGNING_PROFILE }}
         run: |
-          $release = $env:PUBLISH -eq 'true'
+          if ($env:SIGN_WINDOWS -notin 'true', 'false') { throw 'Missing Windows signing decision' }
+          $sign = $env:SIGN_WINDOWS -eq 'true'
           $signing = @()
-          if ($release) {
+          if ($sign) {
             if (!$env:SIGNING_ACCOUNT -or !$env:SIGNING_PROFILE) {
               throw "Azure Artifact Signing account and profile are required"
             }
@@ -254,8 +249,8 @@ jobs:
           }
           ./tools/vpk pack -u MovieStream -v $env:MOVIESTREAM_VERSION -p build/windows -e MovieStream.exe -o dist @signing
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ./scripts/verify-windows.ps1 -Version $env:MOVIESTREAM_VERSION -Preview:(!$release)
-          if (!$release) {
+          ./scripts/verify-windows.ps1 -Version $env:MOVIESTREAM_VERSION -Preview:(!$sign)
+          if (!$sign) {
             # Exercise the release gate against an unsigned preview.
             try {
               ./scripts/verify-windows.ps1 -Version $env:MOVIESTREAM_VERSION
@@ -264,7 +259,9 @@ jobs:
               if ($_.Exception.Message -notlike 'Expected valid, timestamped Authenticode signature*') { throw }
               Write-Host 'Unsigned installer correctly rejected by release verification.'
             }
+            Write-Host '::notice::Windows preview is unsigned. No Authenticode signature will be advertised.'
           }
+          "signed=$env:SIGN_WINDOWS" >> $env:GITHUB_OUTPUT
       - name: Test Windows startup and shutdown from the packaged update
         run: |
           $package = Get-Item "dist/MovieStream-$env:MOVIESTREAM_VERSION-full.nupkg"
@@ -414,6 +411,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          WINDOWS_SIGNED: ${{ needs.windows.outputs.signed }}
           VERSION: ${{ needs.plan.outputs.version }}
         run: |
           set -euo pipefail
@@ -422,11 +420,16 @@ jobs:
             test -s "$asset"
           done
           sha256sum * > ../SHA256SUMS
+          case "$WINDOWS_SIGNED" in
+            true) windows_note="Run the signed Setup.exe installer. MovieStream offers signed updates at launch." ;;
+            false) windows_note="**Unsigned preview.** The Setup.exe installer and updates do not have an Authenticode signature." ;;
+            *) echo "::error::Missing Windows signature verification result"; exit 1 ;;
+          esac
           cat > ../notes.md <<EOF
           * **Mac** — Install MovieStream.dmg once. The signed, notarized app checks for updates and installs them on quit or restart.
           * **iPhone, iPad and Apple TV** — Open MovieStream TV in TestFlight with your tester account.
           * **Android and Android TV** — Install MovieStream.apk. Approve future updates in the app.
-          * **Windows x64** — Run the signed Setup.exe installer. MovieStream will offer signed updates at launch.
+          * **Windows x64** — $windows_note
 
           The AAB, update package and JSON feed are for distribution and updates. Use the APK or Windows installer for a first install.
           EOF
