@@ -1,25 +1,64 @@
-using System.Diagnostics;
 using System.Net.Http.Json;
+using System.Text.Json.Serialization;
 
 namespace MovieStream;
 
-internal sealed record Episode(string SeriesID, string Series, string Label, bool First, int Season, int Number);
+internal sealed record Episode(string SeriesID, string Series, string Label, bool First, int Season,
+    int Number, int Count, long LatestAdded);
+
 internal sealed record Movie(string Id, string Title, int Year, string Status, string StreamURL,
     string ThumbURL, string? PosterURL, string? BackdropURL, string? Overview, string[]? Genres,
     Episode? Episode, double Duration, double Position, bool Watched, long WatchedAt, double Progress,
-    string? Error, string File)
+    string? Error, string File, long Added, long Size, string? Format, string? Plan, string? TrailerURL,
+    double Rating, string? Tagline, int QueuePosition, int RemainingSeconds, bool ManualMatch)
 {
     public string Name => Episode?.Series ?? Title;
-    public string Details => string.Join(" · ", new[] {
-        Episode?.Label, Year > 0 ? Year.ToString() : null,
-        Duration > 0 ? $"{Math.Ceiling(Duration / 60)} min" : null,
-        Genres is null ? null : string.Join(", ", Genres), Watched ? "Watched" : null
-    }.Where(part => !string.IsNullOrEmpty(part)));
+    public long Recent => Episode?.LatestAdded ?? Added;
+    public string Details => Join(Year > 0 ? Year.ToString() : null, Time(Duration),
+        Genres == null ? null : string.Join(", ", Genres), Rating > 0 ? $"★ {Rating:0.0}" : null);
+    public string Remaining => Position > 0 && Duration > Position ? $"{Time(Duration - Position)} left" : "";
+    public string Preparation => Status switch
+    {
+        "ready" => "",
+        "queued" when QueuePosition > 0 => $"Queue position  {QueuePosition}",
+        "preparing" => Join($"Preparing  {Progress:P0}", RemainingSeconds > 0 ? $"About {Time(RemainingSeconds)} left" : null),
+        "failed" => Error ?? "Preparation failed",
+        _ => "Waiting to prepare"
+    };
+
+    public static string Join(params string?[] parts) =>
+        string.Join("   ·   ", parts.Where(s => !string.IsNullOrWhiteSpace(s)));
+
+    private static string Time(double seconds)
+    {
+        if (seconds <= 0) return "";
+        if (seconds < 60) return $"{Math.Ceiling(seconds)} sec";
+        var minutes = (int)Math.Round(seconds / 60);
+        return minutes >= 60 ? $"{minutes / 60} h {minutes % 60} min" : $"{minutes} min";
+    }
+
+    public bool Matches(string query, string filter)
+    {
+        if (filter == "In Progress" && Position <= 0 ||
+            filter == "Watched" && (!Watched || Position > 0) ||
+            filter == "Unwatched" && (Watched || Position > 0)) return false;
+        if (GroupSeries(query, filter)) return Episode!.First;
+        return query == "" || Join(Name, Title, File, Details, Episode?.Label)
+            .Contains(query, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public bool GroupSeries(string query, string filter) =>
+        filter == "All" && Episode is { Count: > 1 } series &&
+        series.Series.Contains(query, StringComparison.OrdinalIgnoreCase);
 }
+
+internal sealed record Storage(long Bytes, int Copies, bool Automatic);
+internal sealed record Match(int Id, string Title, [property:JsonPropertyName("release_date")] string? Date);
 
 internal sealed class Library
 {
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
+    private static readonly HttpClient Http = new(new HttpClientHandler { AllowAutoRedirect = false })
+        { Timeout = TimeSpan.FromSeconds(45) };
     public Uri Base { get; }
 
     public Library(string address)
@@ -32,68 +71,52 @@ internal sealed class Library
         Base = new UriBuilder(uri.Scheme, uri.Host, uri.Scheme == "http" && uri.IsDefaultPort ? 8765 : uri.Port).Uri;
     }
 
-    public Uri Link(string path) => new(Base, path);
-    public async Task<Movie[]> List() => await Http.GetFromJsonAsync<Movie[]>(Link("/api/movies")) ?? [];
-    public async Task<Movie> Get(string id) =>
-        await Http.GetFromJsonAsync<Movie>(Link($"/api/movies/{id}")) ?? throw new InvalidDataException();
-
-    public async Task Prepare(string id)
+    public Uri Link(string path)
     {
-        using var response = await Http.PostAsync(Link($"/api/movies/{id}/prepare"), null);
-        response.EnsureSuccessStatusCode();
+        var url = new Uri(Base, path);
+        if (url.Scheme != Base.Scheme || url.Authority != Base.Authority || url.UserInfo.Length != 0)
+            throw new InvalidDataException("Invalid library link.");
+        return url;
     }
+
+    private async Task<T> Request<T>(string path, bool post = false, bool desktop = false, CancellationToken token = default)
+    {
+        using var request = new HttpRequestMessage(post ? HttpMethod.Post : HttpMethod.Get, Link(path));
+        if (desktop)
+        {
+            if (Base.Host != "127.0.0.1") throw new InvalidOperationException("Share a local folder first.");
+            request.Headers.Add("X-MovieStream-Desktop", "1");
+        }
+        using var response = await Http.SendAsync(request, token);
+        if (!response.IsSuccessStatusCode)
+        {
+            var reason = (await response.Content.ReadAsStringAsync(token)).Trim();
+            throw new IOException(reason.Length is > 0 and < 240 ? reason : $"Server returned {(int)response.StatusCode}.");
+        }
+        return await response.Content.ReadFromJsonAsync<T>(cancellationToken: token) ?? throw new InvalidDataException();
+    }
+
+    public Task<Movie[]> List(CancellationToken token = default) => Request<Movie[]>("/api/movies", token: token);
+    public Task<Movie[]> Rescan() => Request<Movie[]>("/api/rescan", true, true);
+    public Task<Movie> Get(string id) => Request<Movie>($"/api/movies/{Uri.EscapeDataString(id)}");
+    public Task<Movie> Prepare(string id) => Request<Movie>($"/api/movies/{Uri.EscapeDataString(id)}/prepare", true);
+    public Task<Storage> Storage(string? action = null) =>
+        Request<Storage>("/api/storage" + (action == null ? "" : "?action=" + action), action != null, true);
+    public Task<Match[]> Search(string title) =>
+        Request<Match[]>("/api/matches?title=" + Uri.EscapeDataString(title), desktop: true);
+    public Task<Movie> SetMatch(string id, int value) =>
+        Request<Movie>($"/api/movies/{Uri.EscapeDataString(id)}/match?tmdb={value}", true, true);
 
     public async Task Clear(string id)
     {
-        using var response = await Http.DeleteAsync(Link($"/api/movies/{id}/progress"));
+        using var response = await Http.DeleteAsync(Link($"/api/movies/{Uri.EscapeDataString(id)}/progress"));
         response.EnsureSuccessStatusCode();
     }
 
     public async Task Save(Movie movie, double position, bool watched)
     {
-        using var response = await Http.PutAsJsonAsync(Link($"/api/movies/{movie.Id}/progress"),
+        using var response = await Http.PutAsJsonAsync(Link($"/api/movies/{Uri.EscapeDataString(movie.Id)}/progress"),
             new { position, duration = movie.Duration, watched });
         response.EnsureSuccessStatusCode();
-    }
-}
-
-internal sealed class LibraryHost : IDisposable
-{
-    private Process? child;
-    public bool Running => child is { HasExited: false };
-    public string? Folder { get; private set; }
-    public string? Addresses { get; private set; }
-
-    public async Task<Library> Start(string folder)
-    {
-        Dispose();
-        var info = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "moviestream-server.exe"))
-        {
-            UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            ArgumentList = { "-stop-with-stdin", "-report-ready", folder }
-        };
-        var process = Process.Start(info) ?? throw new IOException("Unable to start MovieStream.");
-        child = process;
-        process.ErrorDataReceived += (_, e) => Debug.WriteLine(e.Data);
-        process.BeginErrorReadLine();
-        var line = await process.StandardOutput.ReadLineAsync();
-        if (line is null || process.HasExited)
-            throw new IOException("Check that FFmpeg and ffprobe are on PATH and port 8765 is free.");
-        var words = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        Folder = folder;
-        Addresses = string.Join("    ", words.Skip(1).Select(ip => $"http://{ip}:{words[0]}"));
-        return new Library($"http://127.0.0.1:{words[0]}");
-    }
-
-    public void Dispose()
-    {
-        Folder = Addresses = null;
-        if (child is null) return;
-        using var process = child;
-        child = null;
-        if (process.HasExited) return;
-        process.StandardInput.Close();
-        if (!process.WaitForExit(3000)) process.Kill(entireProcessTree: true);
     }
 }

@@ -34,6 +34,7 @@ func main() {
 		"convert every file Apple TV can't play as is, in the background, once it has stopped changing for a minute; "+
 			"with -prepare-all=false, a file is converted the first time it's opened")
 	loopback := flag.Bool("loopback", false, "serve only this computer and disable network discovery")
+	announce := flag.Bool("advertise", true, "announce this library over Bonjour")
 	reportReady := flag.Bool("report-ready", false, "print the bound port and local addresses to stdout when ready")
 	stopWithStdin := flag.Bool("stop-with-stdin", false,
 		"shut down when standard input closes (used by the desktop app, so the server never outlives it)")
@@ -88,7 +89,9 @@ func main() {
 	stopAdvertising := func() {}
 	ips := []string{host}
 	if !*loopback {
-		stopAdvertising = advertise(*name, *port)
+		if *announce {
+			stopAdvertising = advertise(*name, *port)
+		}
 		ips = localIPv4s()
 	}
 

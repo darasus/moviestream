@@ -272,6 +272,8 @@ jobs:
           foreach ($exe in @("MovieStream.exe", "moviestream-server.exe")) {
             if (!(Test-Path "build/windows/$exe")) { throw "Missing $exe" }
           }
+      - name: Test Windows startup and shutdown
+        run: ./scripts/test-windows-launch.ps1 -Executable build/windows/MovieStream.exe
       - name: Create Windows installer and update feed
         run: |
           dotnet tool install --tool-path tools vpk --version 1.2.161

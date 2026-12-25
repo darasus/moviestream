@@ -1,0 +1,293 @@
+using Microsoft.UI;
+using Microsoft.UI.Xaml.Automation;
+
+namespace MovieStream;
+
+internal sealed partial class MovieWindow
+{
+    private string search = "", filter = "All";
+    private int feature;
+    private bool fetching;
+    private TextBox? searchBox;
+    private ScrollViewer? catalogScroll;
+    private double scrollOffset;
+    private const int PageSize = 60;
+    private int limit = PageSize;
+
+    private static TextBlock Eyebrow(string text)
+    {
+        var label = Text(text, 12, Accent, true);
+        label.CharacterSpacing = 180;
+        return label;
+    }
+
+    private void Find()
+    {
+        if (library == null || playing != null) return;
+        if (searchBox?.IsLoaded != true) Catalog();
+        searchBox?.Focus(FocusState.Programmatic);
+        searchBox?.SelectAll();
+    }
+
+    private async Task Reload()
+    {
+        if (library is not { } api || playing != null || busy) return;
+        var token = generation;
+        var list = host.Running ? await api.Rescan() : await api.List();
+        if (token != generation) return;
+        movies = list;
+        Catalog();
+    }
+
+    private void Catalog()
+    {
+        if (library == null) return;
+        var body = new Grid { Padding = new Thickness(30, 0, 30, 0), MaxWidth = 1650 };
+        body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        body.RowDefinitions.Add(new RowDefinition());
+        var filters = Stack(true, 5);
+        var right = Stack(true, 10);
+        var query = searchBox = new TextBox { Width = 260, PlaceholderText = "Search title, file or genre", Text = search,
+            VerticalAlignment = VerticalAlignment.Center, CornerRadius = new CornerRadius(8) };
+        AutomationProperties.SetName(query, "Search library");
+        right.Children.Add(query);
+        right.Children.Add(Tool("\uE72C", "Refresh library", () => _ = Run(Reload)));
+        var toolbar = Row(filters, right);
+        toolbar.Padding = new Thickness(0, 14, 0, 16);
+        body.Children.Add(toolbar);
+        var content = Stack(false, 23);
+        content.Padding = new Thickness(0, 0, 0, 28);
+        var scroll = catalogScroll = Scroll(content);
+        Grid.SetRow(scroll, 1);
+        body.Children.Add(scroll);
+        Show(body);
+
+        void Render(bool reset)
+        {
+            if (reset) { limit = PageSize; scroll.ChangeView(null, 0, null, true); }
+            content.Children.Clear();
+            if (movies.Length == 0)
+            {
+                content.Children.Add(Text("Your library is empty", 30, bold: true));
+                content.Children.Add(Text("Add movies to the shared folder and they’ll appear here automatically.", 16, Muted));
+                if (host.Folder is string folder) content.Children.Add(Button("Open folder", () => Shell(folder), "\uE8B7"));
+                return;
+            }
+            var titles = movies.Where(m => m.Matches(search, filter)).ToArray();
+            if (search == "" && filter == "All" && titles.Length > 0)
+            {
+                var picks = titles.OrderByDescending(m => m.Status == "ready")
+                    .ThenByDescending(m => m.BackdropURL != null).ThenByDescending(m => m.Recent).Take(5).ToArray();
+                var hero = new Grid();
+                void Spotlight(int index)
+                {
+                    feature = (index + picks.Length) % picks.Length;
+                    hero.Children.Clear();
+                    hero.Children.Add(Featured(picks[feature], picks.Length, Spotlight));
+                }
+                Spotlight(feature);
+                content.Children.Add(hero);
+                var continuing = movies.Where(m => m.Position > 0).OrderByDescending(m => m.WatchedAt).ToArray();
+                if (continuing.Length != 0) content.Children.Add(Rail("Continue Watching", continuing, true));
+                if (titles.Length > 8) content.Children.Add(Rail("Recently Added",
+                    titles.OrderByDescending(m => m.Recent).Take(12), false));
+            }
+            var grid = Stack(false, 14);
+            grid.Children.Add(Text(search != "" ? "Search results" :
+                titles.Any(m => m.Episode != null) ? "Movies & Shows" : "All Movies", 22, bold: true));
+            if (titles.Length == 0) grid.Children.Add(Text("No titles match your search and watch status.", 15, Muted));
+            var posters = new Grid { ColumnSpacing = 16, RowSpacing = 20 };
+            int columns = 0;
+            void Layout(double width)
+            {
+                int next = Math.Max(1, (int)((width + 16) / 176));
+                if (width <= 0 || next == columns) return;
+                columns = next;
+                posters.ColumnDefinitions.Clear();
+                posters.RowDefinitions.Clear();
+                for (int c = 0; c < columns; c++) posters.ColumnDefinitions.Add(new ColumnDefinition());
+                int i = 0;
+                foreach (var item in posters.Children.Cast<FrameworkElement>())
+                {
+                    if (i % columns == 0) posters.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                    Grid.SetColumn(item, i % columns);
+                    Grid.SetRow(item, i++ / columns);
+                }
+            }
+            foreach (var movie in titles.Take(limit)) posters.Children.Add(Tile(movie, false));
+            posters.SizeChanged += (_, e) => Layout(e.NewSize.Width);
+            Layout(scroll.ActualWidth > 0 ? scroll.ActualWidth : frame.ActualWidth - 60);
+            grid.Children.Add(posters);
+            if (titles.Length > limit) grid.Children.Add(Button("Show more", () => { limit += PageSize; Render(false); }));
+            content.Children.Add(grid);
+            content.Children.Add(Text("Movie details and artwork from TMDB. This product is not endorsed or certified by TMDB.", 12, Muted));
+        }
+
+        void Filters()
+        {
+            filters.Children.Clear();
+            foreach (var name in new[] { "All", "Unwatched", "In Progress", "Watched" })
+            {
+                var b = Button(name, () => { filter = name; Filters(); Render(true); }, primary: filter == name);
+                if (filter != name) { b.Background = new SolidColorBrush(Colors.Transparent); b.BorderThickness = new Thickness(0); }
+                filters.Children.Add(b);
+            }
+        }
+        Filters();
+        query.TextChanged += (_, _) => { search = query.Text.Trim(); Render(true); };
+        Render(false);
+        var offset = scrollOffset;
+        if (offset > 0) scroll.Loaded += (_, _) => scroll.ChangeView(null, offset, null, true);
+        scroll.ViewChanged += (_, _) => { if (scroll.IsLoaded) scrollOffset = scroll.VerticalOffset; };
+        refresh = () => _ = Run(() => Poll(() => Render(false)));
+    }
+
+    private async Task Poll(Action changed)
+    {
+        if (fetching || library == null) return;
+        fetching = true;
+        var token = generation;
+        try
+        {
+            var list = await library.List();
+            if (generation != token) return;
+            if (list.Length == movies.Length && list.Zip(movies).All(pair =>
+                pair.First with { Genres = null } == pair.Second with { Genres = null } &&
+                (pair.First.Genres ?? []).SequenceEqual(pair.Second.Genres ?? []))) return;
+            movies = list;
+            changed();
+        }
+        finally { fetching = false; }
+    }
+
+    private Grid Featured(Movie movie, int count, Action<int> select)
+    {
+        var hero = Artwork(library!.Link(movie.BackdropURL ?? movie.ThumbURL), 320, true, 16);
+        bool show = movie.GroupSeries(search, filter);
+        var info = Stack(false, 10);
+        info.Margin = new Thickness(34, 24, 34, 30);
+        info.HorizontalAlignment = HorizontalAlignment.Left;
+        info.VerticalAlignment = VerticalAlignment.Bottom;
+        info.MaxWidth = 500;
+        info.Children.Add(Eyebrow("FEATURED"));
+        info.Children.Add(Line(movie.Name, 38, bold: true));
+        info.Children.Add(Line(show ? $"{movie.Episode!.Count} episodes" : movie.Details, 15, 0xD5DFEF));
+        if (!show && !string.IsNullOrEmpty(movie.Overview))
+        {
+            var overview = Text(movie.Overview, 15, 0xD0D9E5);
+            overview.MaxLines = 2;
+            overview.TextTrimming = TextTrimming.CharacterEllipsis;
+            info.Children.Add(overview);
+        }
+        var actions = Stack(true);
+        actions.Margin = new Thickness(0, 8, 0, 0);
+        if (!show && movie.Status == "ready")
+            actions.Children.Add(Button(movie.Position > 0 ? "Resume" : "Play", () => Play(movie), "\uE768", true));
+        actions.Children.Add(Button(show ? "View episodes" : "More info", () => Browse(movie), "\uE946", show));
+        info.Children.Add(actions);
+        hero.Children.Add(info);
+        if (count > 1)
+        {
+            var arrows = Arrows(direction => select(feature + direction));
+            arrows.Margin = new Thickness(24);
+            arrows.HorizontalAlignment = HorizontalAlignment.Right;
+            arrows.VerticalAlignment = VerticalAlignment.Bottom;
+            arrows.Children.Insert(0, Text($"{feature + 1}  /  {count}", 13, 0xDDE6F2));
+            hero.Children.Add(arrows);
+        }
+        return hero;
+    }
+
+    private StackPanel Arrows(Action<int> move)
+    {
+        var buttons = Stack(true, 8);
+        buttons.Children.Add(Tool("\uE76B", "Previous", () => move(-1)));
+        buttons.Children.Add(Tool("\uE76C", "Next", () => move(1)));
+        return buttons;
+    }
+
+    private StackPanel Rail(string title, IEnumerable<Movie> titles, bool wide)
+    {
+        var row = Stack(true, 16);
+        foreach (var movie in titles)
+        {
+            var tile = Tile(movie, wide);
+            tile.Width = wide ? 294 : 172;
+            row.Children.Add(tile);
+        }
+        var scroll = new ScrollViewer { Content = row, VerticalScrollMode = ScrollMode.Disabled,
+            HorizontalScrollMode = ScrollMode.Enabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        var section = Stack();
+        section.Children.Add(Row(Text(title, 22, bold: true), Arrows(direction =>
+            scroll.ChangeView(Math.Clamp(scroll.HorizontalOffset + direction * (wide ? 310 : 188) *
+                Math.Max(1, Math.Floor(scroll.ViewportWidth / (wide ? 310 : 188))), 0, scroll.ScrollableWidth), null, null))));
+        section.Children.Add(scroll);
+        return section;
+    }
+
+    private void Browse(Movie movie)
+    {
+        if (movie.GroupSeries(search, filter)) Episodes(movie.Episode!);
+        else Details(movie);
+    }
+
+    private Button Tile(Movie movie, bool wide)
+    {
+        var card = Stack(false, 5);
+        bool series = !wide && movie.GroupSeries(search, filter);
+        var image = Artwork(library!.Link((wide ? movie.BackdropURL : movie.PosterURL) ?? movie.ThumbURL),
+            wide ? 165 : 252, radius: 10);
+        image.Margin = new Thickness(0, 0, 0, 4);
+        if (!series && movie.Position > 0 && movie.Duration > 0)
+        {
+            var meter = Meter(movie.Position / movie.Duration);
+            meter.Margin = new Thickness(12, 0, 12, 8);
+            meter.VerticalAlignment = VerticalAlignment.Bottom;
+            image.Children.Add(meter);
+        }
+        card.Children.Add(image);
+        card.Children.Add(Line(movie.Name, 16, bold: true));
+        string caption = series ? $"{movie.Episode!.Count} episodes" :
+            Movie.Join(movie.Episode?.Label, movie.Status != "ready" ? movie.Preparation :
+                movie.Position > 0 ? movie.Remaining : movie.Watched ? "Watched" : movie.Year > 0 ? movie.Year.ToString() : "");
+        card.Children.Add(Line(caption, 13, Muted));
+        var button = Button(movie.Name, () => { if (wide) Details(movie); else Browse(movie); });
+        button.Padding = new Thickness(0);
+        button.BorderThickness = new Thickness(0);
+        button.Background = new SolidColorBrush(Colors.Transparent);
+        button.HorizontalAlignment = HorizontalAlignment.Stretch;
+        button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        button.Content = card;
+        return button;
+    }
+
+    private void Episodes(Episode series)
+    {
+        var panel = Panel(1080);
+        panel.Children.Add(Button("Library", Catalog, "\uE72B"));
+        panel.Children.Add(Text(series.Series, 34, bold: true));
+        var groups = movies.Where(m => m.Episode?.SeriesID == series.SeriesID)
+            .OrderBy(m => m.Episode!.Season).ThenBy(m => m.Episode!.Number).GroupBy(m => m.Episode!.Season);
+        foreach (var group in groups)
+        {
+            panel.Children.Add(Text(group.Key == 0 ? "Specials" : $"Season {group.Key}", 22, bold: true));
+            foreach (var movie in group)
+            {
+                var image = Artwork(library!.Link(movie.BackdropURL ?? movie.ThumbURL), 82);
+                image.Width = 146;
+                var copy = Stack(false, 6);
+                copy.VerticalAlignment = VerticalAlignment.Center;
+                copy.Children.Add(Line(movie.Episode!.Label, 17, bold: true));
+                copy.Children.Add(Line(movie.Status != "ready" ? movie.Preparation :
+                    movie.Position > 0 ? movie.Remaining : movie.Watched ? "Watched" : movie.Details, 14, Muted));
+                var button = Button(movie.Episode.Label, () => Details(movie, series));
+                button.HorizontalAlignment = HorizontalAlignment.Stretch;
+                button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+                button.Content = Row(copy, image);
+                panel.Children.Add(button);
+            }
+        }
+        Show(Scroll(panel), Catalog);
+    }
+}
