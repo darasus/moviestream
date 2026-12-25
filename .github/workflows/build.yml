@@ -265,6 +265,8 @@ jobs:
       - name: Test Windows file identity and library operations
         working-directory: server
         run: go test ./...
+      - name: Test Windows catalog, paths and companion file operations
+        run: dotnet run --project tests/Windows -c Release
       - name: Publish self-contained WinUI build
         run: |
           dotnet publish windows/MovieStream.csproj -c Release -r win-x64 -o build/windows -p:Version=$env:MOVIESTREAM_VERSION
@@ -272,6 +274,13 @@ jobs:
           foreach ($exe in @("MovieStream.exe", "moviestream-server.exe")) {
             if (!(Test-Path "build/windows/$exe")) { throw "Missing $exe" }
           }
+      - name: Bundle the release metadata provider
+        if: needs.plan.outputs.publish == 'true'
+        working-directory: server
+        env:
+          TMDB_TOKEN: ${{ secrets.TMDB_TOKEN }}
+          CGO_ENABLED: '0'
+        run: go build -trimpath -ldflags="-s -w -X main.builtInTMDBToken=$env:TMDB_TOKEN" -o ../build/windows/moviestream-server.exe .
       - name: Test Windows startup and shutdown
         run: ./scripts/test-windows-launch.ps1 -Executable build/windows/MovieStream.exe
       - name: Create Windows installer and update feed

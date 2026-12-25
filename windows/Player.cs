@@ -24,13 +24,14 @@ internal sealed partial class MovieWindow
 
     private void Play(Movie movie)
     {
+        var source = MediaSource.CreateFromUri(library!.Link(movie.StreamURL));
         var media = new MediaPlayer { AutoPlay = false };
         player = media;
         playing = movie;
         var layout = new Grid();
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new RowDefinition());
-        var mini = Button("Mini player", ToggleMini, "\uE8A7");
+        var mini = Tool("\uE8A7", "Toggle mini player", ToggleMini);
         var controls = Row(ActionButton("Library", () => Finish(media, false), "\uE72B"), mini);
         controls.Padding = new Thickness(18, 6, 18, 6);
         layout.Children.Add(controls);
@@ -53,14 +54,14 @@ internal sealed partial class MovieWindow
         {
             if (media == player) Warn("Playback failed. " + error.ErrorMessage);
         });
-        media.Source = MediaSource.CreateFromUri(library!.Link(movie.StreamURL));
+        media.Source = source;
     }
 
     private void SavePosition(bool watched)
     {
         if (player is null || playing is null || library is null) return;
         var seconds = player.PlaybackSession.Position.TotalSeconds;
-        if (!watched && seconds < 15) return;
+        if (!watched && (!double.IsFinite(seconds) || seconds < 15)) return;
         history = WriteAfter(history, library, playing, seconds, watched);
     }
 

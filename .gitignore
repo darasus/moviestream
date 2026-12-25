@@ -19,3 +19,6 @@ build/
 /android/local.properties
 /windows/bin/
 /windows/obj/
+
+/tests/Windows/bin/
+/tests/Windows/obj/

@@ -56,6 +56,12 @@ internal sealed partial class MovieWindow
         if (host.Running && tray != null)
             share.Children.Add(Text("Closing the window keeps sharing active. Use the system tray to reopen or quit.", 13, Muted));
         share.Children.Add(Text("Anyone on this network can watch without a password. Only share on trusted networks.", 13, Muted));
+        if (host.Running)
+        {
+            var resume = new ToggleSwitch { Header = "Resume sharing when MovieStream opens", IsOn = prefs.ResumeSharing };
+            resume.Toggled += (_, _) => { prefs.ResumeSharing = resume.IsOn; SavePreferences(); };
+            share.Children.Add(resume);
+        }
         var folder = Group("Movies folder");
         folder.Children.Add(Text(prefs.Folder ?? "No folder selected", 14, Muted));
         var choices = Stack(true);

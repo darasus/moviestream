@@ -79,13 +79,15 @@ internal sealed partial class MovieWindow : Window
             if (quitting) return;
             e.Cancel = true;
             if (host.Running && tray != null) HideToTray();
-            else _ = Run(Quit);
+            else DispatcherQueue.TryEnqueue(() => _ = Run(Quit));
         };
         Closed += (_, _) => { pulse.Stop(); updateTimer.Stop(); StopDiscovery(); tray?.Dispose(); host.Dispose(); };
         pulse.Tick += (_, _) =>
         {
             if (host.Folder != null && !host.Running)
             {
+                if (hidden) Restore();
+                StopPlayback(false);
                 Disconnect();
                 Warn("Sharing stopped unexpectedly. Check the server log in Settings.");
             }
@@ -143,6 +145,15 @@ internal sealed partial class MovieWindow : Window
         problem.IsOpen = false;
         page.Children.Clear();
         page.Children.Add(view);
+        if (new Windows.UI.ViewManagement.UISettings().AnimationsEnabled)
+        {
+            var visual = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(view);
+            var fade = visual.Compositor.CreateScalarKeyFrameAnimation();
+            fade.InsertKeyFrame(0, .35f);
+            fade.InsertKeyFrame(1, 1);
+            fade.Duration = TimeSpan.FromMilliseconds(165);
+            visual.StartAnimation("Opacity", fade);
+        }
         Header();
     }
 
@@ -190,6 +201,8 @@ internal sealed partial class MovieWindow : Window
         search = "";
         filter = "All";
         feature = 0;
+        scrollOffset = 0;
+        limit = PageSize;
         Catalog();
     }
 
@@ -236,7 +249,7 @@ internal sealed partial class MovieWindow : Window
             Show(scanning);
             await Open(await host.Start(folder));
             prefs.Folder = folder;
-            prefs.ResumeSharing = true;
+            if (quitting) return;
             EnableTray();
             prefs.LastServer = null;
             SavePreferences();
@@ -313,9 +326,12 @@ internal sealed partial class MovieWindow : Window
     {
         if (quitting) return;
         quitting = true;
-        StopPlayback(false);
-        await history;
-        if (pending != null) updater?.WaitExitThenApplyUpdates(pending, restart: false);
-        Close();
+        try
+        {
+            StopPlayback(false);
+            await history;
+            if (pending != null) updater?.WaitExitThenApplyUpdates(pending, restart: false);
+        }
+        finally { Close(); }
     }
 }

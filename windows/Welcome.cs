@@ -54,7 +54,7 @@ internal sealed partial class MovieWindow
             actions.Children.Add(ActionButton("Start sharing", () => Share(folder), "\uE768", true));
         actions.Children.Add(ActionButton("Choose folder", Pick, "\uE8B7", prefs.Folder == null));
         form.Children.Add(actions);
-        form.Children.Add(Text("Anyone on this network can watch while sharing is on. Use a trusted network. Hosting needs FFmpeg and ffprobe on PATH.", 13, Muted));
+        form.Children.Add(Text("Anyone on this network can watch while sharing is on. Use a trusted network. Closing the window keeps sharing active. Hosting needs FFmpeg and ffprobe on PATH.", 13, Muted));
         var heading = Text("Connect to a library", 18, bold: true);
         heading.Margin = new Thickness(0, 16, 0, 0);
         form.Children.Add(heading);

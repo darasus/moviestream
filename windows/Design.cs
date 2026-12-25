@@ -62,6 +62,10 @@ internal sealed partial class MovieWindow
         {
             button.Background = Ink(Accent);
             button.Foreground = Ink(0x072331);
+            button.Resources["ButtonBackgroundPointerOver"] = Ink(0xA1E7FF);
+            button.Resources["ButtonBackgroundPressed"] = Ink(0x53BFEA);
+            button.Resources["ButtonForegroundPointerOver"] = Ink(0x072331);
+            button.Resources["ButtonForegroundPressed"] = Ink(0x072331);
             button.FontWeight = FontWeights.SemiBold;
         }
         AutomationProperties.SetName(button, title);
