@@ -89,7 +89,7 @@ impl MenuBar {
         let button = item.button(mtm).expect("status bar button");
         let name = ns_string!("MovieStream");
         button.setToolTip(Some(name));
-        let data = NSData::with_bytes(include_bytes!("../../server/web/mark.svg"));
+        let data = NSData::with_bytes(include_bytes!("../../assets/mark.svg"));
         if let Some(image) = NSImage::initWithData(NSImage::alloc(), &data) {
             image.setSize(NSSize::new(20., 20.));
             image.setTemplate(true);

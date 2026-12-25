@@ -1,7 +1,10 @@
 .DS_Store
 
-# Built programs: the server binary and the bundled desktop app
-/server/moviestream
+# Keep private source out of the apps checkout
+/server/
+/website/
+
+# Built apps
 dist/
 
 # Rust

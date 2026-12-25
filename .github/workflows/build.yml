@@ -24,7 +24,11 @@ jobs:
     outputs:
       version: ${{ inputs.testflight_version || steps.next.outputs.version }}
       code: ${{ steps.next.outputs.code }}
-      publish: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && steps.next.outputs.published == 'false' && inputs.testflight_version == '' }}
+      publish: >-
+        ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+            !contains(github.event.head_commit.message, '[skip release]') &&
+            steps.next.outputs.published == 'false' && inputs.testflight_version == '' &&
+            vars.WINDOWS_SIGNING_PROFILE != '' }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -36,59 +40,11 @@ jobs:
             exit 1
           fi
           python3 scripts/release-version.py | tee -a "$GITHUB_OUTPUT"
-
-  server:
-    name: Server (Go)
-    needs: plan
-    if: inputs.testflight_version == ''
-    env:
-      MOVIESTREAM_VERSION: ${{ needs.plan.outputs.version }}
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: server
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: server/go.mod
-          cache: false # no dependencies to cache
-
-      - name: Check formatting
+      - name: Explain paused publishing
+        if: github.ref == 'refs/heads/main' && inputs.testflight_version == '' && vars.WINDOWS_SIGNING_PROFILE == ''
         run: |
-          unformatted=$(gofmt -l .)
-          if [ -n "$unformatted" ]; then
-            echo "Run gofmt -w on: $unformatted"
-            exit 1
-          fi
-
-      - name: Vet
-        run: go vet ./...
-
-      - name: Test
-        run: go test ./...
-
-      # Each binary goes in a .tar.gz so it stays executable after downloading.
-      # MovieStream's TMDB key goes into the binaries, so they show covers and descriptions.
-      - name: Build binaries
-        env:
-          TMDB_TOKEN: ${{ needs.plan.outputs.publish == 'true' && secrets.TMDB_TOKEN || '' }}
-        run: |
-          mkdir -p ../dist
-          for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do
-            os=${target%/*}
-            arch=${target#*/}
-            GOOS=$os GOARCH=$arch CGO_ENABLED=0 \
-              go build -trimpath -ldflags="-s -w -X main.builtInTMDBToken=$TMDB_TOKEN" -o "../build/$os-$arch/moviestream" .
-            tar -C "../build/$os-$arch" -czf "../dist/moviestream-$os-$arch.tar.gz" moviestream
-          done
-          ls -l ../dist
-
-      - uses: actions/upload-artifact@v5
-        with:
-          name: moviestream-server
-          path: dist/
+          echo '::notice::Building previews only. Configure WINDOWS_SIGNING_PROFILE to enable signed releases.'
+          echo 'Publication is paused until the Windows signing profile is configured. See [Windows signing](https://github.com/darasus/moviestream/blob/main/docs/development.md#windows-signing).' >> "$GITHUB_STEP_SUMMARY"
 
   mobile:
     needs: plan
@@ -133,11 +89,6 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: server/go.mod
-          cache: false
-
       - name: Test Swift desktop features
         run: ./test.sh
 
@@ -152,7 +103,6 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          TMDB_TOKEN: ${{ secrets.TMDB_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
@@ -258,16 +208,12 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-python@v6
         with:
-          go-version-file: server/go.mod
-          cache: false
+          python-version: '3.12'
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
-      - name: Test Windows file identity and library operations
-        working-directory: server
-        run: go test ./...
       - name: Test Windows catalog, paths and companion file operations
         run: dotnet run --project tests/Windows -c Release
       - name: Publish self-contained WinUI build
@@ -277,13 +223,6 @@ jobs:
           foreach ($exe in @("MovieStream.exe", "moviestream-server.exe")) {
             if (!(Test-Path "build/windows/$exe")) { throw "Missing $exe" }
           }
-      - name: Bundle the release metadata provider
-        if: needs.plan.outputs.publish == 'true'
-        working-directory: server
-        env:
-          TMDB_TOKEN: ${{ secrets.TMDB_TOKEN }}
-          CGO_ENABLED: '0'
-        run: go build -trimpath -ldflags="-s -w -X main.builtInTMDBToken=$env:TMDB_TOKEN" -o ../build/windows/moviestream-server.exe .
       - name: Install Windows packager
         run: dotnet tool install --tool-path tools vpk --version 1.2.161
       - name: Authenticate to Azure Artifact Signing
@@ -343,12 +282,12 @@ jobs:
 
   testflight:
     name: TestFlight (${{ matrix.platform }})
-    needs: [plan, server, desktop, mobile, android, windows]
+    needs: [plan, desktop, mobile, android, windows]
     if: >-
       always() && !cancelled() && needs.plan.result == 'success' &&
       github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
       (inputs.testflight_version != '' || (needs.plan.outputs.publish == 'true' && needs.mobile.result == 'success' &&
-      needs.server.result == 'success' && needs.desktop.result == 'success' &&
+      needs.desktop.result == 'success' &&
       needs.android.result == 'success' && needs.windows.result == 'success'))
     runs-on: macos-26-intel
     strategy:
@@ -460,7 +399,7 @@ jobs:
 
   release:
     name: Publish release and update feeds
-    needs: [plan, server, desktop, mobile, android, windows, testflight, processing]
+    needs: [plan, desktop, mobile, android, windows, testflight, processing]
     if: needs.plan.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -479,7 +418,7 @@ jobs:
         run: |
           set -euo pipefail
           cd release
-          for asset in MovieStream.dmg MovieStream.apk MovieStream.aab *-Setup.exe *-full.nupkg releases.win.json moviestream-{linux,darwin}-{amd64,arm64}.tar.gz; do
+          for asset in MovieStream.dmg MovieStream.apk MovieStream.aab *-Setup.exe *-full.nupkg releases.win.json; do
             test -s "$asset"
           done
           sha256sum * > ../SHA256SUMS
@@ -488,7 +427,6 @@ jobs:
           * **iPhone, iPad and Apple TV** — Open MovieStream TV in TestFlight with your tester account.
           * **Android and Android TV** — Install MovieStream.apk. Approve future updates in the app.
           * **Windows x64** — Run the signed Setup.exe installer. MovieStream will offer signed updates at launch.
-          * **Standalone server** — Extract the archive for your OS and CPU.
 
           The AAB, update package and JSON feed are for distribution and updates. Use the APK or Windows installer for a first install.
           EOF

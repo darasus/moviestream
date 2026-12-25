@@ -10,7 +10,7 @@
 		3650C8E41FD126750ABF4246 /* PlaybackSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A63DA6E144B065D4FB1FE578 /* PlaybackSession.swift */; };
 		3BF51C4B917FB44C8E679390 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B2013B1292EFC47FA24EECA6 /* Assets.xcassets */; };
 		65C3D4A8B56D8307708D8856 /* Stores.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93A4751A34D7FEDFCE2C9F7F /* Stores.swift */; };
-		7862AAD43E13F6D01E219C27 /* horizon.jpg in Resources */ = {isa = PBXBuildFile; fileRef = B5621E7D2444FA3F7B151294 /* horizon.jpg */; };
+		6B19BFADECC7CE5FE87B4647 /* horizon.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 4C12B96FFA13AA62D9633235 /* horizon.jpg */; };
 		853133E3B713B5EBB8034911 /* StreamLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C64E871DC47C4624704CC82 /* StreamLoader.swift */; };
 		AC5F5F017AFA2942F6E58F72 /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB9178BFA57A33AEE60D1315 /* LibraryView.swift */; };
 		AEEB5C605750F248AC544109 /* PlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBEE355E0CEB567F31113473 /* PlayerView.swift */; };
@@ -22,13 +22,13 @@
 /* Begin PBXFileReference section */
 		0737C721D5814807B2C6F455 /* MoviesApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoviesApp.swift; sourceTree = "<group>"; };
 		2BE6397D361FA99A86D6880B /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		4C12B96FFA13AA62D9633235 /* horizon.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = horizon.jpg; sourceTree = "<group>"; };
 		5A85E876E6ABC2A2F5ED9EDC /* Movies.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Movies.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		6D6BEC6B19D821CF6CE1AA60 /* Model.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Model.swift; sourceTree = "<group>"; };
 		93A4751A34D7FEDFCE2C9F7F /* Stores.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Stores.swift; sourceTree = "<group>"; };
 		9C64E871DC47C4624704CC82 /* StreamLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamLoader.swift; sourceTree = "<group>"; };
 		A63DA6E144B065D4FB1FE578 /* PlaybackSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackSession.swift; sourceTree = "<group>"; };
 		B2013B1292EFC47FA24EECA6 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
-		B5621E7D2444FA3F7B151294 /* horizon.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = horizon.jpg; sourceTree = "<group>"; };
 		BB9178BFA57A33AEE60D1315 /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
 		CBEE355E0CEB567F31113473 /* PlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerView.swift; sourceTree = "<group>"; };
 		EC9674AB5212ECA3B90E5632 /* MovieDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovieDetailView.swift; sourceTree = "<group>"; };
@@ -41,15 +41,6 @@
 				5A85E876E6ABC2A2F5ED9EDC /* Movies.app */,
 			);
 			name = Products;
-			sourceTree = "<group>";
-		};
-		7F358AE6527DBCEF1C474724 /* web */ = {
-			isa = PBXGroup;
-			children = (
-				B5621E7D2444FA3F7B151294 /* horizon.jpg */,
-			);
-			name = web;
-			path = ../server/web;
 			sourceTree = "<group>";
 		};
 		871BB8F1A40D7BDA6659B63C /* Movies */ = {
@@ -69,11 +60,20 @@
 			path = Movies;
 			sourceTree = "<group>";
 		};
+		A8DC808251A9F4561B2EA907 /* assets */ = {
+			isa = PBXGroup;
+			children = (
+				4C12B96FFA13AA62D9633235 /* horizon.jpg */,
+			);
+			name = assets;
+			path = ../assets;
+			sourceTree = "<group>";
+		};
 		BFD14F9AA1DF093C707D452F = {
 			isa = PBXGroup;
 			children = (
+				A8DC808251A9F4561B2EA907 /* assets */,
 				871BB8F1A40D7BDA6659B63C /* Movies */,
-				7F358AE6527DBCEF1C474724 /* web */,
 				556CA6F2683753706A76D85B /* Products */,
 			);
 			sourceTree = "<group>";
@@ -135,7 +135,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				3BF51C4B917FB44C8E679390 /* Assets.xcassets in Resources */,
-				7862AAD43E13F6D01E219C27 /* horizon.jpg in Resources */,
+				6B19BFADECC7CE5FE87B4647 /* horizon.jpg in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

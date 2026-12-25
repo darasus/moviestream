@@ -18,7 +18,7 @@ targetTemplates:
       - ../tvos/Movies/Stores.swift
       - ../tvos/Movies/PlaybackSession.swift
       - ../tvos/Movies/StreamLoader.swift
-      - path: ../server/web/horizon.jpg
+      - path: ../assets/horizon.jpg
         buildPhase: resources
     settings:
       base:
@@ -71,14 +71,10 @@ targets:
         CFBundleIconFile: MovieStream
         LSApplicationCategoryType: public.app-category.video
     postBuildScripts:
-      - name: Embed Go media server
+      - name: Embed media server
         basedOnDependencyAnalysis: false
         script: |
-          set -eu
-          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-          cd "$SRCROOT/../server"
-          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.builtInTMDBToken=${TMDB_TOKEN:-}" -o "$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/moviestream-server" .
-          codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" "$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/moviestream-server"
+          "$SRCROOT/../scripts/embed-server.sh"
   ClientUITests:
     type: bundle.ui-testing
     platform: iOS

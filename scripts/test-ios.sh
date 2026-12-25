@@ -15,7 +15,7 @@ trap cleanup EXIT
 mkdir "$work/media"
 ffmpeg -loglevel error -f lavfi -i testsrc2=size=480x270:rate=15 -t 90 \
   -c:v libx264 -preset ultrafast -movflags faststart "$work/media/Horizon (2026).mp4"
-(cd server && go build -o "$work/server" .)
+python3 scripts/fetch-server.py "$(uname -m)" "$work/server"
 TMDB_TOKEN="" "$work/server" -loopback -report-ready -port 18765 -name "MovieStream QA" \
   -data "$work/data" -cache "$work/cache" "$work/media" > "$work/ready" &
 pid=$!

@@ -15,11 +15,11 @@ mkdir -p "$MOVIESTREAM_PROFILE"
 "$work/check"
 if [[ "${1:-}" == "--integration" ]]; then
     export MOVIESTREAM_SERVER="$work/moviestream-server" TMDB_TOKEN=""
-    (cd server && go build -o "$MOVIESTREAM_SERVER" .)
+    python3 scripts/fetch-server.py "$(uname -m)" "$MOVIESTREAM_SERVER"
     mkdir -p "$work/media"
     ffmpeg -loglevel error -f lavfi -i testsrc2=size=480x270:rate=15 -t 90 -c:v libx264 \
         -preset ultrafast -movflags faststart "$work/media/Horizon (2026).mp4"
-    cp server/web/horizon.jpg "$work/media/Horizon (2026).jpg"
+    cp assets/horizon.jpg "$work/media/Horizon (2026).jpg"
     cp "$work/media/Horizon (2026).mp4" "$work/media/River S01E01.mp4"
     cp "$work/media/Horizon (2026).mp4" "$work/media/River S01E02.mp4"
     python3 -c 'import json,socket,sys

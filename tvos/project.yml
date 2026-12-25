@@ -14,7 +14,7 @@ targets:
     platform: tvOS
     sources:
       - Movies
-      - path: ../server/web/horizon.jpg
+      - path: ../assets/horizon.jpg
         buildPhase: resources
     settings:
       base:

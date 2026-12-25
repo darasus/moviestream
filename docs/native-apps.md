@@ -22,7 +22,7 @@ Both desktop apps keep a shared folder online after you close the library window
 
 ## Apple builds
 
-Open the project for the target in Xcode. Use iOS 17+, tvOS 17+ or macOS 13+. Select a signing team when building for a physical Apple device. The Mac build script uses Go 1.22+ and signs the embedded executable. The Swift Mac bundle uses the same identifier and settings file as the previous desktop app. Quit the old host before starting the new one.
+Open the project for the target in Xcode. Use iOS 17+, tvOS 17+ or macOS 13+. Select a signing team when building for a physical Apple device. The Mac build script [downloads and verifies the server](development.md#desktop-server-dependency) with Python 3 and curl, then signs the embedded executable. The Swift Mac bundle uses the same identifier and settings file as the previous desktop app. Quit the old host before starting the new one.
 
 ```sh
 xcodebuild -project apple/MovieStream.xcodeproj -scheme iOS \
@@ -57,7 +57,7 @@ One APK exposes both the standard launcher and Android TV Leanback launcher. On 
 
 ## Windows
 
-Use Windows x64, the .NET 10 SDK, Go 1.22+ and the Windows SDK. The project restores WinUI dependencies from NuGet and compiles the Go executable into the publish directory. Run from PowerShell in the repository root.
+Use Windows x64, the .NET 10 SDK, Python 3 on PATH as `python`, curl and the Windows SDK. The project restores WinUI dependencies from NuGet and [installs the verified server](development.md#desktop-server-dependency) in the publish directory. Run from PowerShell in the repository root.
 
 ```powershell
 dotnet publish windows/MovieStream.csproj -c Release -r win-x64 -o build/windows
@@ -71,7 +71,7 @@ Keep the publish directory together. The main executable needs its DLLs, resourc
 - Choose a folder to share on a trusted network. The system tray menu opens the app, stops sharing or quits. To resume sharing on launch, turn on **Settings → Resume sharing when MovieStream opens**. Stopping sharing turns that preference off.
 - Use **Ctrl+F** to search, **Ctrl+O** to open a folder, **F5** to refresh, **Esc** to go back and **Ctrl+Q** to quit. Pick a season to browse a show. The In Progress filter includes rewatches.
 - Open a title to play, queue a conversion, cancel autoplay or open a trailer in your browser. Use **J** and **L** to skip ten seconds, **K** to play or pause, **M** to mute and **F** for full screen. Select the track menu for audio and subtitles. The mini player uses Windows compact overlay. Use Cast for compatible Windows receivers. Codec and track availability depend on the machine.
-- When hosting, use **Fix match** to search TMDB or restore the automatic result. Developer builds need `TMDB_TOKEN`. Rename and Recycle show the affected video and matching companion files. Use Explorer for network and removable drives.
+- When hosting, use **Fix match** to search TMDB or restore the automatic result. Rename and Recycle show the affected video and matching companion files. Use Explorer for network and removable drives.
 - Settings includes storage, on-demand preparation, server logs and update checks. Clearing unused copies switches this folder to on-demand preparation. Installed builds check on launch and every six hours when automatic checks are enabled. Downloaded versions install on quit or when you choose **Restart to update**.
 
-Run `dotnet run --project tests/Windows -c Release` on any .NET 10 machine for catalog, path and companion tests. Append `-- --server /path/to/moviestream` to exercise a freshly built Go server with FFmpeg on PATH, temporary storage and a generated clip. A clean Windows CI desktop also runs `scripts/test-windows-launch.ps1` to check window creation and shutdown.
+Run `dotnet run --project tests/Windows -c Release` on any .NET 10 machine for catalog, path and companion tests. Append `-- --server /path/to/moviestream` to exercise a local server binary with FFmpeg on PATH, temporary storage and a generated clip. A clean Windows CI desktop also runs `scripts/test-windows-launch.ps1` to check window creation and shutdown.

@@ -12,7 +12,7 @@
 
 Choose a movie folder on your Mac or Windows PC. MovieStream finds posters, prepares files for playback and remembers where you stopped. Pause on the TV and pick up on your laptop.
 
-The Mac client now builds with SwiftUI, AppKit and AVKit. Find native previews for Windows and Android on [GitHub Releases](https://github.com/darasus/moviestream/releases/latest) and Apple devices in TestFlight. See the [native build and testing guide](docs/native-apps.md).
+This repository contains the [MIT-licensed](LICENSE) native apps for macOS, iOS, iPadOS, tvOS, Android and Windows. The desktop apps bundle a separately distributed media server. The server, its browser player and the [MovieStream website](https://getmoviestream.com) are maintained privately and are outside the apps’ MIT license.
 
 <details>
 <summary><strong>Explore the library</strong></summary>
@@ -35,7 +35,7 @@ Search with <kbd>⌘</kbd> + <kbd>F</kbd> on Mac or <kbd>Ctrl</kbd> + <kbd>F</kb
 | --- | --- |
 | **iPhone, iPad and Apple TV** | Open TestFlight with the Apple Account invited to test MovieStream. Install and launch the app, then select your Mac. Bonjour finds it automatically. |
 | **Android and Android TV** | Install [MovieStream.apk](https://github.com/darasus/moviestream/releases/latest/download/MovieStream.apk). Choose your server and approve future updates in the app. |
-| **Windows x64** | Run the [Setup.exe installer](https://github.com/darasus/moviestream/releases/latest), then connect to a server or share a folder. Version 0.8.0 is unsigned. Check for the publisher in the installer’s Digital Signatures tab on newer versions. The app checks for updates at launch. |
+| **Windows x64** | Run the [Setup.exe installer](https://github.com/darasus/moviestream/releases/latest), then connect to a server or share a folder. Releases through 0.8.1 are unsigned. On signed builds, check the publisher in the installer’s Digital Signatures tab. The app checks for updates at launch. |
 | **Browser** | Open the address shown in **Settings → Sharing** on your Mac. Use **Open in Browser** to watch on the Mac itself. |
 
 > [!NOTE]
@@ -94,13 +94,7 @@ Open Settings to review storage, copy the server log or check for updates. Insta
 
 ## Run the server
 
-The Mac app includes the server. To run it separately on macOS or Linux, install Go 1.22 or later and FFmpeg, then run these commands from the repository root.
-
-```sh
-cd server
-go build -o moviestream .
-./moviestream ~/Movies
-```
+The Mac and Windows apps include the server. To run it separately on macOS or Linux, install FFmpeg and ffprobe. Download the `moviestream-*.tar.gz` archive for your OS and CPU from [v0.8.1](https://github.com/darasus/moviestream/releases/tag/v0.8.1), verify it against that release’s `SHA256SUMS`, then extract it and run `./moviestream ~/Movies`.
 
 Open [localhost:8765](http://localhost:8765) on that computer or use the network address printed in the terminal on another device.
 
@@ -123,4 +117,4 @@ Set the `TMDB_TOKEN` environment variable to supply or override the built-in TMD
 
 [![Build](https://github.com/darasus/moviestream/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/darasus/moviestream/actions/workflows/build.yml)
 
-[Mac app](apple/Mac/) · [Apple TV app](tvos/) · [Go server](server/) · [Developer guide](docs/development.md) · [Releases](https://github.com/darasus/moviestream/releases)
+[Mac, iPhone and iPad](apple/) · [Apple TV](tvos/) · [Android](android/) · [Windows](windows/) · [Developer guide](docs/development.md) · [Releases](https://github.com/darasus/moviestream/releases)

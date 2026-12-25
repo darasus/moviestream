@@ -11,13 +11,18 @@ Run commands from the repository root unless a step specifies another folder.
 | [windows](../windows/) | C# and WinUI 3 | Windows x64 host and player |
 | [desktop](../desktop/) | Swift, shell and Xcode configuration | Mac tests, version, signing and DMG packaging |
 | [tvos](../tvos/) | SwiftUI and AVKit | Finds servers over Bonjour and plays movies on Apple TV |
-| [server](../server/) | Go and FFmpeg | Scans the library, serves the browser player and keeps watch history |
 
 See the [native build and testing guide](native-apps.md) for the preview targets.
 
+## Desktop server dependency
+
+The Mac and Windows apps run a separate media server executable. No private repository access is required. The first build uses Python 3 and curl to download a pinned [v0.8.1 release](https://github.com/darasus/moviestream/releases/tag/v0.8.1) archive. [The download script](../scripts/fetch-server.py) verifies its SHA-256 digest before extracting the executable. Windows uses the full update package. Later builds can reuse the verified archive in `build/downloads/`.
+
+For development with a different server, set `MOVIESTREAM_SERVER_BINARY` to an absolute path to a trusted executable for the target architecture. This overrides the download and checksum check. Use a single Mac architecture when testing a thin executable. Install FFmpeg and ffprobe on the host. The server and browser player are separate from the MIT-licensed app code.
+
 ## The Mac app
 
-Install Xcode, Go 1.22 or later and FFmpeg. Build the Mac app and disk image with the bundle script.
+Install Xcode, Python 3 and FFmpeg. Build the Mac app and disk image with the bundle script.
 
 ```sh
 (cd desktop && ./bundle.sh)
@@ -91,7 +96,7 @@ SIMULATOR_UDID="<tvOS simulator UDID>" TRACK_LANGUAGE=en START_SECONDS=20 \
 
 ## MovieStream artwork
 
-The apps share the ribbon logo in `server/web/mark.svg` and the icon background in `scripts/icon-background.svg`. After editing either SVG, run these commands from the repository root on macOS to regenerate the Mac and browser touch icons, Apple TV layers and Top Shelf images.
+The apps share the ribbon logo in `assets/mark.svg` and the icon background in `scripts/icon-background.svg`. After editing either SVG, run these commands from the repository root on macOS to regenerate the Mac icon, Apple TV layers and Top Shelf images.
 
 ```sh
 swift desktop/icon/make-icon.swift
@@ -100,13 +105,13 @@ swift tvos/scripts/make_icons.swift tvos/Movies
 
 ## Build pipeline
 
-The [Build workflow](../.github/workflows/build.yml) tests pull requests to `main` without distribution credentials. It runs Go formatting, vet and tests, Swift desktop tests, Apple simulator builds, Android unit tests and lint, and Windows server tests. It also builds the Mac disk image and Windows installer.
+The [Build workflow](../.github/workflows/build.yml) tests pull requests to `main` without distribution credentials. It runs Swift desktop tests, Apple simulator builds, Android unit tests and lint, and Windows app tests. It also builds the Mac disk image and Windows installer.
 
 ## Releases
 
-A push or merge to `main` automatically builds and releases the merged commit. No tag push is needed. The version is the greater of the floor in `desktop/Version.xcconfig` and the highest stable tag with its patch incremented. Raise the floor for a new minor or major series. Android uses major × 1,000,000 + minor × 1,000 + patch for in-place upgrades.
+A push or merge to `main` automatically builds the merged commit. Until `WINDOWS_SIGNING_PROFILE` is configured, the workflow builds previews and pauses automatic publication across all platforms. TestFlight-only dispatches remain available. Once the profile is configured, pushes to `main` release automatically. Include `[skip release]` in the head commit message to run the build checks without publishing or uploading to TestFlight. No tag push is needed. The version is the greater of the floor in `desktop/Version.xcconfig` and the highest stable tag with its patch incremented. Raise the floor for a new minor or major series. Android uses major × 1,000,000 + minor × 1,000 + patch for in-place upgrades.
 
-Release jobs sign the APK and AAB and sign and notarize the Mac disk image. Once all targets build, Xcode uploads both Apple clients. TestFlight processing must succeed before the [GitHub release](https://github.com/darasus/moviestream/releases) publishes the Mac DMG, Android packages, Windows installer and Velopack feed, four Go archives and SHA-256 checksums. Windows release builds require Azure Artifact Signing. Pull request previews remain unsigned. A tester account is required for Apple mobile and TV builds.
+Release jobs sign the APK and AAB and sign and notarize the Mac disk image. Once all targets build, Xcode uploads both Apple clients. TestFlight processing must succeed before the [GitHub release](https://github.com/darasus/moviestream/releases) publishes the Mac DMG, Android packages, Windows installer, Velopack feed and SHA-256 checksums. Windows release builds require Azure Artifact Signing. Pull request previews remain unsigned. A tester account is required for Apple mobile and TV builds.
 
 Use **Re-run failed jobs** on the failed run to retry. For a fresh build of the latest commit, dispatch Build on `main`. A commit with a stable release tag is checked again without publishing another version. Runs on the same branch are serialized. While a release runs, GitHub may combine pending pushes into a single release of the latest commit.
 
@@ -161,12 +166,4 @@ The script checks the key with Apple and stores `ASC_KEY_P8`, `ASC_KEY_ID` and `
 
 ### TMDB
 
-[Create a TMDB API key](https://www.themoviedb.org/settings/api) and enter its API Read Access Token when prompted.
-
-```sh
-gh secret set TMDB_TOKEN -R darasus/moviestream
-```
-
-The release build embeds this token in the server so users get posters and descriptions immediately. Anyone with the binary can extract the token. Use a read-only token and replace it on TMDB if needed.
-
-Without a token, MovieStream shows file names and video frames. Set `TMDB_TOKEN` before running `desktop/bundle.sh` to include metadata in a local build.
+The server handles metadata lookup. To override its key, set `TMDB_TOKEN` in the host process environment at runtime. App builds do not need a TMDB secret.
