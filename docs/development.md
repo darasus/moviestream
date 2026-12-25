@@ -106,7 +106,7 @@ The [Build workflow](../.github/workflows/build.yml) tests pull requests to `mai
 
 A push or merge to `main` automatically builds and releases the merged commit. No tag push is needed. The version is the greater of the floor in `desktop/Version.xcconfig` and the highest stable tag with its patch incremented. Raise the floor for a new minor or major series. Android uses major × 1,000,000 + minor × 1,000 + patch for in-place upgrades.
 
-Release jobs sign the APK and AAB and sign and notarize the Mac disk image. Once all targets build, Xcode uploads both Apple clients. TestFlight processing must succeed before the [GitHub release](https://github.com/darasus/moviestream/releases) publishes the Mac DMG, Android packages, Windows installer and Velopack feed, four Go archives and SHA-256 checksums. The Windows preview is unsigned. A tester account is required for Apple mobile and TV builds.
+Release jobs sign the APK and AAB and sign and notarize the Mac disk image. Once all targets build, Xcode uploads both Apple clients. TestFlight processing must succeed before the [GitHub release](https://github.com/darasus/moviestream/releases) publishes the Mac DMG, Android packages, Windows installer and Velopack feed, four Go archives and SHA-256 checksums. Windows release builds require Azure Artifact Signing. Pull request previews remain unsigned. A tester account is required for Apple mobile and TV builds.
 
 Use **Re-run failed jobs** on the failed run to retry. For a fresh build of the latest commit, dispatch Build on `main`. A commit with a stable release tag is checked again without publishing another version. Runs on the same branch are serialized. While a release runs, GitHub may combine pending pushes into a single release of the latest commit.
 
@@ -115,6 +115,15 @@ Use **Re-run failed jobs** on the failed run to retry. For a fresh build of the 
 Keep a secure offline backup of the original Android signing key. Supply a Base64-encoded PKCS#12 keystore with alias `moviestream` in `ANDROID_KEYSTORE_BASE64` and its password in `ANDROID_KEYSTORE_PASSWORD`. Replacing the key prevents existing installations from upgrading. The APK checks GitHub Releases and verifies the version, size and digest before handing installation to Android. Approve the system prompt on phones, tablets or TVs. Distribute this APK directly. The AAB is a separate artifact for store submission.
 
 Use the Windows Setup.exe asset for installation. Velopack reads `releases.win.json` and downloads the matching full package from the latest GitHub release when the user chooses **Update and restart**.
+
+### Windows signing
+
+Use Azure CLI, GitHub CLI and jq. Sign in with `az login` and check `az account show` before provisioning. The [setup script](../scripts/setup-windows-signing.sh) uses the active subscription and the MovieStream repository.
+
+1. Run `./scripts/setup-windows-signing.sh --create-basic` once. This creates a **billed** Basic Artifact Signing account in West Europe and assigns the signed-in user the identity verifier role on the account. The script stops if it finds an unrelated account.
+2. In [Azure Portal](https://portal.azure.com/), open the account and select **Identity validations**. Submit a **Public Trust** organization request with the registered business details and complete Microsoft’s verification. See [Microsoft’s setup guide](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart).
+3. After approval, run `./scripts/setup-windows-signing.sh --configure VALIDATION_ID` with the approved identity validation ID. This creates the public trust profile, grants a managed identity the signer role on that profile alone, and sets the five `WINDOWS_SIGNING_*` GitHub variables. No signing key is stored in the repository.
+4. The managed identity trusts the immutable GitHub OIDC subject for this repository’s `main` branch. Velopack signs and timestamps binaries during packaging. The workflow checks the installer, embedded executables, publisher and feed digest before uploading the release assets. A signing failure blocks publication.
 
 ### Mac signing
 
