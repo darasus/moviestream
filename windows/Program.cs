@@ -11,7 +11,7 @@ using System.Diagnostics;
 
 namespace MovieStream;
 
-internal sealed class Program : Application
+public sealed partial class Program : Application
 {
     private Window? window;
 
@@ -31,7 +31,7 @@ internal sealed class Program : Application
     private Program()
     {
         RequestedTheme = ApplicationTheme.Dark;
-        Resources.MergedDictionaries.Add(new XamlControlsResources());
+        InitializeComponent();
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
