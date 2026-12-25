@@ -85,6 +85,7 @@ internal sealed partial class MovieWindow : Window
             else DispatcherQueue.TryEnqueue(() => _ = Run(Quit));
         };
         Closed += (_, _) => { pulse.Stop(); updateTimer.Stop(); StopDiscovery(); tray?.Dispose(); host.Dispose(); };
+        transportTimer.Tick += (_, _) => updateTransport?.Invoke();
         pulse.Tick += (_, _) =>
         {
             if (host.Folder != null && !host.Running)

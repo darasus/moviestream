@@ -1,5 +1,4 @@
 using Microsoft.UI.Windowing;
-using System.Diagnostics;
 using Windows.Media.Casting;
 using Windows.Media.Core;
 using WinRT.Interop;
@@ -50,10 +49,15 @@ internal sealed partial class MovieWindow
         cast = null;
     }
 
-    private void Tick(object? sender, object args) => SavePosition(false);
+    private void Tick(object? sender, object args)
+    {
+        if (history.IsCompleted && player?.PlaybackSession.PlaybackState == MediaPlaybackState.Playing)
+            SavePosition(false);
+    }
 
     private void ToggleMini()
     {
+        if (fullscreen) Fullscreen();
         AppWindow.SetPresenter(compact ? AppWindowPresenterKind.Default : AppWindowPresenterKind.CompactOverlay);
         compact = !compact;
         frame.Children[0].Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
@@ -65,7 +69,7 @@ internal sealed partial class MovieWindow
         var media = new MediaPlayer { AutoPlay = false };
         player = media;
         playing = movie;
-        var layout = new Grid();
+        var layout = new Grid { Background = Ink(0) };
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new RowDefinition());
         var mini = Tool("\uE8A7", "Toggle mini player", ToggleMini);
@@ -78,14 +82,25 @@ internal sealed partial class MovieWindow
         tools.Children.Add(mini);
         var controls = Row(ActionButton("Library", () => Finish(media, false), "\uE72B"), tools);
         controls.Padding = new Thickness(18, 6, 18, 6);
-        layout.Children.Add(controls);
+        controls.Background = Ink(Surface);
         timer.Tick -= Tick;
         timer.Tick += Tick;
-        var element = new MediaPlayerElement { AreTransportControlsEnabled = true };
+        var element = new MediaPlayerElement { AreTransportControlsEnabled = false };
         element.SetMediaPlayer(media);
         Grid.SetRow(element, 1);
         layout.Children.Add(element);
-        Show(layout, () => { if (compact) ToggleMini(); else _ = Run(() => Finish(media, false)); });
+        layout.Children.Add(controls);
+        var item = new MediaPlaybackItem(source);
+        var transport = Transport(layout, media, item, element, controls);
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetRow(transport, 2);
+        layout.Children.Add(transport);
+        Show(layout, () =>
+        {
+            if (fullscreen) Fullscreen();
+            else if (compact) ToggleMini();
+            else _ = Run(() => Finish(media, false));
+        });
         media.MediaOpened += (_, _) => DispatcherQueue.TryEnqueue(() =>
         {
             if (media != player) return;
@@ -98,7 +113,7 @@ internal sealed partial class MovieWindow
         {
             if (media == player) Warn("Playback failed. " + error.ErrorMessage);
         });
-        media.Source = source;
+        media.Source = item;
     }
 
     private void SavePosition(bool watched)
@@ -106,19 +121,27 @@ internal sealed partial class MovieWindow
         if (player is null || playing is null || library is null) return;
         var seconds = player.PlaybackSession.Position.TotalSeconds;
         if (!watched && (!double.IsFinite(seconds) || seconds < 15)) return;
-        history = WriteAfter(history, library, playing, seconds, watched);
+        double duration = player.PlaybackSession.NaturalDuration.TotalSeconds;
+        var movie = duration > 0 ? playing with { Duration = duration } : playing;
+        history = WriteAfter(history, library, movie, watched ? 0 : seconds, watched);
     }
 
-    private static async Task WriteAfter(Task previous, Library api, Movie movie, double seconds, bool watched)
+    private async Task WriteAfter(Task previous, Library api, Movie movie, double seconds, bool watched)
     {
         await previous;
         try { await api.Save(movie, seconds, watched); }
-        catch (Exception ex) { Debug.WriteLine(ex); }
+        catch (Exception ex)
+        {
+            if (api == library && !quitting) Warn("Couldn’t save your watch position. " + ex.Message);
+        }
     }
 
     private void StopPlayback(bool watched)
     {
         if (compact) ToggleMini();
+        if (fullscreen) Fullscreen();
+        transportTimer.Stop();
+        updateTransport = null;
         timer.Stop();
         SavePosition(watched);
         StopCasting();

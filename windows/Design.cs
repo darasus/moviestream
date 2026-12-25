@@ -121,11 +121,23 @@ internal sealed partial class MovieWindow
         return track;
     }
 
-    private static ScrollViewer Scroll(UIElement view) => new()
+    private static ScrollViewer Scroll(UIElement view)
     {
-        Content = view, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-        VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-    };
+        var scroll = new ScrollViewer
+        {
+            Content = view, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
+        // Constrain the viewport. A MaxWidth on the scrolled stack can offset the
+        // content by its desired (instead of arranged) width on large displays.
+        if (view is StackPanel panel && double.IsFinite(panel.MaxWidth))
+        {
+            scroll.MaxWidth = panel.MaxWidth;
+            panel.MaxWidth = double.PositiveInfinity;
+        }
+        return scroll;
+    }
 
     private static StackPanel Panel(double width = 1500) => new()
     {

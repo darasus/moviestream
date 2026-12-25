@@ -70,7 +70,7 @@ Keep the publish directory together. The main executable needs its DLLs, resourc
 
 - Choose a folder to share on a trusted network. The system tray menu opens the app, stops sharing or quits. To resume sharing on launch, turn on **Settings → Resume sharing when MovieStream opens**. Stopping sharing turns that preference off.
 - Use **Ctrl+F** to search, **Ctrl+O** to open a folder, **F5** to refresh, **Esc** to go back and **Ctrl+Q** to quit. Pick a season to browse a show. The In Progress filter includes rewatches.
-- Open a title to play, queue a conversion, cancel autoplay or open a trailer in your browser. The mini player uses Windows compact overlay. Use Cast for compatible Windows receivers. Codec and track availability depend on the machine.
+- Open a title to play, queue a conversion, cancel autoplay or open a trailer in your browser. Use **J** and **L** to skip ten seconds, **K** to play or pause, **M** to mute and **F** for full screen. Select the track menu for audio and subtitles. The mini player uses Windows compact overlay. Use Cast for compatible Windows receivers. Codec and track availability depend on the machine.
 - When hosting, use **Fix match** to search TMDB or restore the automatic result. Developer builds need `TMDB_TOKEN`. Rename and Recycle show the affected video and matching companion files. Use Explorer for network and removable drives.
 - Settings includes storage, on-demand preparation, server logs and update checks. Clearing unused copies switches this folder to on-demand preparation. Installed builds check on launch and every six hours when automatic checks are enabled. Downloaded versions install on quit or when you choose **Restart to update**.
 
