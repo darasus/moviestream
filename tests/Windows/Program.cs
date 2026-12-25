@@ -66,3 +66,59 @@ try
 }
 finally { temp.Delete(true); }
 Console.WriteLine("MovieStream library and file checks passed.");
+
+// Only run mutations against a fresh server launched here with temporary media and data.
+if (args.Length == 2 && args[0] == "--server")
+{
+    var sandbox = Directory.CreateTempSubdirectory("MovieStreamServer");
+    try
+    {
+        var folder = sandbox.CreateSubdirectory("movies").FullName;
+        const string clip = "Rain (2026).mp4";
+        var generate = new System.Diagnostics.ProcessStartInfo("ffmpeg")
+        {
+            ArgumentList = { "-loglevel", "error", "-f", "lavfi", "-i", "color=c=blue:s=320x180:r=10",
+                "-t", "65", "-c:v", "libx264", "-pix_fmt", "yuv420p", Path.Combine(folder, clip) }
+        };
+        using (var encoder = System.Diagnostics.Process.Start(generate)!)
+        {
+            await encoder.WaitForExitAsync();
+            Check(encoder.ExitCode == 0, "Generate test movie");
+        }
+        var start = new System.Diagnostics.ProcessStartInfo(Path.GetFullPath(args[1]))
+        {
+            UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true,
+            ArgumentList = { "-loopback", "-port", "0", "-report-ready", "-stop-with-stdin",
+                "-cache", sandbox.CreateSubdirectory("cache").FullName, "-data", sandbox.CreateSubdirectory("data").FullName, folder }
+        };
+        start.Environment.Remove("TMDB_TOKEN");
+        using var child = System.Diagnostics.Process.Start(start)!;
+        try
+        {
+            var ready = await child.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30));
+            var local = new Library("127.0.0.1:" + ready!.Split(' ')[0]);
+            var original = (await local.List()).Single();
+            Check(original.File == clip && original.Status == "ready", "Load playable movie");
+            Check((await local.Storage("on-demand")).Automatic == false, "On-demand storage");
+            Check((await local.Storage("automatic")).Automatic, "Automatic storage");
+            await local.Save(original, 21, false);
+            var files = new LibraryFiles(folder);
+            files.Rename(clip, files.Group(clip), "Renamed");
+            var renamed = (await local.Rescan()).Single();
+            Check(renamed.Id == original.Id && renamed.Position == 21, "History follows rename");
+            await local.Save(renamed, 0, true);
+            Check((await local.Get(renamed.Id)).Watched, "Mark watched");
+            await local.Clear(renamed.Id);
+            Check(!(await local.Get(renamed.Id)).Watched, "Clear history");
+            Check(!(await local.Storage("clear")).Automatic && File.Exists(Path.Combine(folder, "Renamed.mp4")),
+                "Clearing copies keeps originals");
+        }
+        finally
+        {
+            child.StandardInput.Close();
+            if (!child.WaitForExit(5000)) child.Kill(true);
+        }
+        Console.WriteLine("C# client and Go host integration passed.");
+    }
+    finally { sandbox.Delete(true); }
+}

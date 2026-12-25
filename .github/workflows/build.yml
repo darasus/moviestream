@@ -281,8 +281,6 @@ jobs:
           TMDB_TOKEN: ${{ secrets.TMDB_TOKEN }}
           CGO_ENABLED: '0'
         run: go build -trimpath -ldflags="-s -w -X main.builtInTMDBToken=$env:TMDB_TOKEN" -o ../build/windows/moviestream-server.exe .
-      - name: Test Windows startup and shutdown
-        run: ./scripts/test-windows-launch.ps1 -Executable build/windows/MovieStream.exe
       - name: Create Windows installer and update feed
         run: |
           dotnet tool install --tool-path tools vpk --version 1.2.161
@@ -292,6 +290,12 @@ jobs:
           if (!(Test-Path dist/releases.win.json)) { throw "Missing Velopack feed" }
           if (!(Test-Path dist/*-Setup.exe)) { throw "Missing installer" }
           if (!(Test-Path dist/*-full.nupkg)) { throw "Missing update package" }
+      - name: Test Windows startup and shutdown from the packaged update
+        run: |
+          $package = Get-Item "dist/MovieStream-$env:MOVIESTREAM_VERSION-full.nupkg"
+          $check = Join-Path $env:RUNNER_TEMP 'windows-launch'
+          [System.IO.Compression.ZipFile]::ExtractToDirectory($package.FullName, $check)
+          ./scripts/test-windows-launch.ps1 -Executable (Join-Path $check 'lib/app/MovieStream.exe')
       - uses: actions/upload-artifact@v5
         with:
           name: moviestream-windows

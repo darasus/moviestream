@@ -17,7 +17,9 @@ internal sealed partial class MovieWindow : Window
     private readonly Grid page = new();
     private readonly StackPanel commands = Stack(true, 8);
     private readonly TextBlock location = Line("", 13, Muted);
-    private readonly InfoBar problem = new() { Severity = InfoBarSeverity.Warning };
+    private readonly TextBlock problemText = Text("", 14, 0xFFE2BF);
+    private readonly Border problem = new() { Visibility = Visibility.Collapsed, Background = Ink(0x392A20),
+        Padding = new Thickness(28, 8, 24, 8) };
     private readonly Preferences prefs = Preferences.Read();
     private Library? library;
     private Movie[] movies = [];
@@ -62,6 +64,7 @@ internal sealed partial class MovieWindow : Window
         frame.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         frame.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         frame.RowDefinitions.Add(new RowDefinition());
+        problem.Child = Row(problemText, Tool("\uE711", "Dismiss message", () => problem.Visibility = Visibility.Collapsed));
         Grid.SetRow(problem, 1);
         Grid.SetRow(page, 2);
         frame.Children.Add(header);
@@ -130,8 +133,8 @@ internal sealed partial class MovieWindow : Window
     private void Warn(string message)
     {
         host.Append(message);
-        problem.Message = message;
-        problem.IsOpen = true;
+        problemText.Text = message;
+        problem.Visibility = Visibility.Visible;
     }
 
     private void Show(UIElement view, Action? previous = null, bool settings = false)
@@ -142,7 +145,7 @@ internal sealed partial class MovieWindow : Window
         back = previous;
         refresh = null;
         inSettings = settings;
-        problem.IsOpen = false;
+        problem.Visibility = Visibility.Collapsed;
         page.Children.Clear();
         page.Children.Add(view);
         if (new Windows.UI.ViewManagement.UISettings().AnimationsEnabled)
@@ -163,7 +166,7 @@ internal sealed partial class MovieWindow : Window
         location.Text = host.Running ? " /  " + Path.GetFileName(host.Folder) : library?.Base.Authority ?? "";
         location.MaxWidth = 215;
         if (host.Running) commands.Children.Add(Text("●  Sharing", 13, 0x75E1BC));
-        if (playing == null)
+        if (playing == null && !busy)
         {
             if (pending != null) commands.Children.Add(ActionButton("Restart to update", Restart));
             if (library != null) commands.Children.Add(Tool("\uE774", "Open in browser", Browser));
@@ -219,7 +222,7 @@ internal sealed partial class MovieWindow : Window
             prefs.ResumeSharing = false;
             SavePreferences();
         }
-        finally { busy = false; }
+        finally { busy = false; if (!quitting) Header(); }
     }
 
     private async Task Pick()
@@ -239,12 +242,14 @@ internal sealed partial class MovieWindow : Window
         try
         {
             StopDiscovery();
+            tray?.Dispose();
+            tray = null;
             host.Dispose();
             library = null;
             var scanning = Stack();
             scanning.VerticalAlignment = VerticalAlignment.Center;
             scanning.HorizontalAlignment = HorizontalAlignment.Center;
-            scanning.Children.Add(new ProgressRing { IsActive = true });
+            scanning.Children.Add(Eyebrow("MOVIESTREAM"));
             scanning.Children.Add(Text("Opening library…", 20));
             Show(scanning);
             await Open(await host.Start(folder));
@@ -259,7 +264,7 @@ internal sealed partial class MovieWindow : Window
             Disconnect();
             throw;
         }
-        finally { busy = false; }
+        finally { busy = false; if (!quitting) Header(); }
     }
 
     private void Disconnect()

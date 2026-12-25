@@ -45,7 +45,7 @@ internal sealed partial class MovieWindow
 
     private static FontIcon Icon(string glyph, double size = 16) => new()
     {
-        Glyph = glyph, FontSize = size, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets")
+        Glyph = glyph, FontSize = size
     };
 
     private Button ActionButton(string title, Func<Task> action, string? glyph = null, bool primary = false)
@@ -94,8 +94,11 @@ internal sealed partial class MovieWindow
     {
         var grid = new Grid { Height = height, CornerRadius = new CornerRadius(radius), Background = Ink(Card) };
         var source = new BitmapImage { DecodePixelWidth = shade ? 1800 : 550, UriSource = uri };
-        var image = new Image { Source = source, Stretch = Stretch.UniformToFill };
-        grid.Children.Add(image);
+        grid.Background = new ImageBrush
+        {
+            ImageSource = source, Stretch = Stretch.UniformToFill,
+            AlignmentX = double.IsNaN(height) ? AlignmentX.Right : AlignmentX.Center
+        };
         if (shade)
         {
             var gradient = new LinearGradientBrush { StartPoint = new(0, .6), EndPoint = new(1, .32) };
@@ -107,11 +110,16 @@ internal sealed partial class MovieWindow
         return grid;
     }
 
-    private static ProgressBar Meter(double fraction) => new()
+    private static Grid Meter(double fraction)
     {
-        Value = Math.Clamp(fraction * 100, 0, 100), Foreground = Ink(Accent),
-        Background = new SolidColorBrush(Color.FromArgb(120, 166, 183, 197)), Height = 6
-    };
+        fraction = Math.Clamp(fraction, 0, 1);
+        var track = new Grid { Height = 5, CornerRadius = new CornerRadius(3),
+            Background = new SolidColorBrush(Color.FromArgb(120, 166, 183, 197)) };
+        track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(fraction, GridUnitType.Star) });
+        track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - fraction, GridUnitType.Star) });
+        track.Children.Add(new Border { Background = Ink(Accent), CornerRadius = new CornerRadius(3) });
+        return track;
+    }
 
     private static ScrollViewer Scroll(UIElement view) => new()
     {

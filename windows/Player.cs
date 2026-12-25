@@ -1,6 +1,8 @@
 using Microsoft.UI.Windowing;
 using System.Diagnostics;
+using Windows.Media.Casting;
 using Windows.Media.Core;
+using WinRT.Interop;
 using Windows.Media.Playback;
 
 namespace MovieStream;
@@ -12,6 +14,41 @@ internal sealed partial class MovieWindow
     private Movie? playing;
     private Task history = Task.CompletedTask;
     private bool compact;
+    private CastingDevicePicker? castPicker;
+    private CastingConnection? cast;
+
+    private void PickDisplay(FrameworkElement button)
+    {
+        if (player is not { } media) return;
+        var picker = castPicker = new CastingDevicePicker();
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+        picker.Filter.SupportsVideo = true;
+        picker.CastingDeviceSelected += (sender, e) =>
+        {
+            var device = e.SelectedCastingDevice;
+            DispatcherQueue.TryEnqueue(() => _ = Run(async () =>
+            {
+                if (media != player || castPicker != picker) return;
+                cast?.Dispose();
+                var connection = cast = device.CreateCastingConnection();
+                var status = await connection.RequestStartCastingAsync(media.GetAsCastingSource());
+                if (connection == cast && status != CastingConnectionErrorStatus.Succeeded)
+                {
+                    StopCasting();
+                    Warn("Couldn’t cast to this display. " + status);
+                }
+            }));
+        };
+        var origin = button.TransformToVisual(frame).TransformPoint(new(0, 0));
+        picker.Show(new Windows.Foundation.Rect(origin.X, origin.Y, button.ActualWidth, button.ActualHeight));
+    }
+
+    private void StopCasting()
+    {
+        castPicker = null;
+        cast?.Dispose();
+        cast = null;
+    }
 
     private void Tick(object? sender, object args) => SavePosition(false);
 
@@ -32,7 +69,14 @@ internal sealed partial class MovieWindow
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new RowDefinition());
         var mini = Tool("\uE8A7", "Toggle mini player", ToggleMini);
-        var controls = Row(ActionButton("Library", () => Finish(media, false), "\uE72B"), mini);
+        var tools = Stack(true, 6);
+        tools.Children.Add(Tool("\uEC15", "Cast or disconnect", () =>
+        {
+            if (cast != null) StopCasting();
+            else PickDisplay(tools);
+        }));
+        tools.Children.Add(mini);
+        var controls = Row(ActionButton("Library", () => Finish(media, false), "\uE72B"), tools);
         controls.Padding = new Thickness(18, 6, 18, 6);
         layout.Children.Add(controls);
         timer.Tick -= Tick;
@@ -49,7 +93,7 @@ internal sealed partial class MovieWindow
             media.Play();
             timer.Start();
         });
-        media.MediaEnded += (_, _) => DispatcherQueue.TryEnqueue(async () => await Finish(media, true));
+        media.MediaEnded += (_, _) => DispatcherQueue.TryEnqueue(() => _ = Run(() => Finish(media, true)));
         media.MediaFailed += (_, error) => DispatcherQueue.TryEnqueue(() =>
         {
             if (media == player) Warn("Playback failed. " + error.ErrorMessage);
@@ -77,6 +121,7 @@ internal sealed partial class MovieWindow
         if (compact) ToggleMini();
         timer.Stop();
         SavePosition(watched);
+        StopCasting();
         player?.Dispose();
         player = null;
         playing = null;
