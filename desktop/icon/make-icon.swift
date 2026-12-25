@@ -3,11 +3,11 @@ import AppKit
 
 let here = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
 let repo = here.deletingLastPathComponent().deletingLastPathComponent()
-let mark = NSImage(contentsOf: repo.appendingPathComponent("server/web/mark.svg"))!
+let mark = NSImage(contentsOf: repo.appendingPathComponent("assets/mark.svg"))!
 let background = NSImage(contentsOf: repo.appendingPathComponent("scripts/icon-background.svg"))!
 
 /// The icon at `px` pixels square, drawn on Apple's 1024 grid and scaled.
-func icon(_ px: Int, fullBleed: Bool = false) -> Data {
+func icon(_ px: Int) -> Data {
     let rep = NSBitmapImageRep(
         bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8,
         samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
@@ -16,14 +16,6 @@ func icon(_ px: Int, fullBleed: Bool = false) -> Data {
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
     let ctx = NSGraphicsContext.current!.cgContext
     ctx.scaleBy(x: CGFloat(px) / 1024, y: CGFloat(px) / 1024)
-
-    if fullBleed {
-        // Draw edge to edge before transforming to the Mac grid. The Home Screen
-        // clips touch icons to its own mask.
-        background.draw(in: CGRect(x: 0, y: 0, width: 1024, height: 1024))
-        ctx.scaleBy(x: 1024 / 824, y: 1024 / 824)
-        ctx.translateBy(x: -100, y: -100)
-    }
 
     // A continuous curve around the tile, on the standard 824-point macOS grid.
     let tile = NSBezierPath()
@@ -39,26 +31,24 @@ func icon(_ px: Int, fullBleed: Bool = false) -> Data {
     }
     tile.close()
 
-    if !fullBleed {
-        ctx.saveGState()
-        ctx.setShadow(offset: CGSize(width: 0, height: -12), blur: 20,
-                      color: NSColor.black.withAlphaComponent(0.35).cgColor)
-        NSColor.black.setFill()
-        tile.fill()
-        ctx.restoreGState()
+    ctx.saveGState()
+    ctx.setShadow(offset: CGSize(width: 0, height: -12), blur: 20,
+                  color: NSColor.black.withAlphaComponent(0.35).cgColor)
+    NSColor.black.setFill()
+    tile.fill()
+    ctx.restoreGState()
 
-        tile.addClip()
-        background.draw(in: tile.bounds)
-        // An inset, tapered reflection on the glass rim.
-        ctx.saveGState()
-        ctx.addPath(tile.cgPath)
-        ctx.setLineWidth(12)
-        ctx.replacePathWithStrokedPath()
-        ctx.clip()
-        let colors = [0.7, 0.07, 0.24].map { NSColor.white.withAlphaComponent($0) }
-        NSGradient(colors: colors)!.draw(in: tile.bounds, angle: -72)
-        ctx.restoreGState()
-    }
+    tile.addClip()
+    background.draw(in: tile.bounds)
+    // An inset, tapered reflection on the glass rim.
+    ctx.saveGState()
+    ctx.addPath(tile.cgPath)
+    ctx.setLineWidth(12)
+    ctx.replacePathWithStrokedPath()
+    ctx.clip()
+    let colors = [0.7, 0.07, 0.24].map { NSColor.white.withAlphaComponent($0) }
+    NSGradient(colors: colors)!.draw(in: tile.bounds, angle: -72)
+    ctx.restoreGState()
 
     // Optically center the triangle and enlarge it slightly at Finder list sizes.
     let size: CGFloat = px <= 32 ? 680 : 620
@@ -70,8 +60,6 @@ func icon(_ px: Int, fullBleed: Bool = false) -> Data {
     NSGraphicsContext.restoreGraphicsState()
     return rep.representation(using: .png, properties: [:])!
 }
-
-try icon(180, fullBleed: true).write(to: repo.appendingPathComponent("server/web/touch-icon.png"))
 
 let set = FileManager.default.temporaryDirectory
     .appendingPathComponent("MovieStream-\(getpid()).iconset")

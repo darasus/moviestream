@@ -7,7 +7,7 @@ let out = CommandLine.arguments[1]
 
 let repo = URL(fileURLWithPath: CommandLine.arguments[0])
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-let mark = NSImage(contentsOf: repo.appendingPathComponent("server/web/mark.svg"))!
+let mark = NSImage(contentsOf: repo.appendingPathComponent("assets/mark.svg"))!
 let background = NSImage(contentsOf: repo.appendingPathComponent("scripts/icon-background.svg"))!
 
 enum Layer { case back, front, shelf, mark }

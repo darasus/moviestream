@@ -342,7 +342,7 @@ impl MoviesServer {
         let binary = server::find_binary();
         if binary.is_none() {
             log.push(
-                "Can't find the moviestream server program. Build it in server/ (go build), \
+                "Can't find the moviestream server program. Download it and \
                  put it next to this app or on your PATH, or set MOVIESTREAM_SERVER.",
             );
         }
@@ -367,11 +367,11 @@ impl MoviesServer {
             recent_scroll: ScrollHandle::new(),
             mark: Arc::new(Image::from_bytes(
                 ImageFormat::Svg,
-                include_bytes!("../../server/web/mark.svg").to_vec(),
+                include_bytes!("../../assets/mark.svg").to_vec(),
             )),
             horizon: Arc::new(Image::from_bytes(
                 ImageFormat::Jpeg,
-                include_bytes!("../../server/web/horizon.jpg").to_vec(),
+                include_bytes!("../../assets/horizon.jpg").to_vec(),
             )),
             settings,
             binary,

@@ -7,8 +7,6 @@
 # update itself); a "Developer ID Application: …" identity from the keychain signs it for
 # distribution, with the hardened runtime and a secure timestamp that notarization needs.
 #
-# TMDB_TOKEN, when set, is built into the server as MovieStream's TMDB key, for covers,
-# titles and descriptions. Releases get it from the repository's TMDB_TOKEN secret.
 set -eu
 cd "$(dirname "$0")"
 out="${1:-dist}"
@@ -19,16 +17,11 @@ version="${MOVIESTREAM_VERSION:-$version}"
 identity="${SIGN_IDENTITY:--}"
 # Keep the release architecture independent of the build machine.
 arch="${MOVIESTREAM_ARCH:-$(uname -m)}"
-case "$arch" in
-  arm64) goarch=arm64 ;;
-  x86_64) goarch=amd64 ;;
-  *) echo "Unsupported Mac architecture $arch" >&2; exit 1 ;;
-esac
 build="$(pwd)/build/Swift"
 mkdir -p "$out"
 xcodebuild -quiet -project ../apple/MovieStream.xcodeproj -scheme Mac -configuration Release \
   -derivedDataPath "$build" -destination "generic/platform=macOS" \
-  ARCHS="$arch" ONLY_ACTIVE_ARCH=NO GOARCH="$goarch" \
+  ARCHS="$arch" ONLY_ACTIVE_ARCH=NO \
   CODE_SIGNING_ALLOWED=NO MARKETING_VERSION="$version" build
 product="$build/Build/Products/Release/MovieStream.app"
 test "$(plutil -extract CFBundleShortVersionString raw "$product/Contents/Info.plist")" = "$version"

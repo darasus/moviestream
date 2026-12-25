@@ -21,11 +21,11 @@
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
     <PackageReference Include="DSoft.Makaretu.Dns.Multicast" Version="1.0.2611.1" />
     <Content Include="MovieStream.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="../server/web/horizon.jpg" Link="horizon.jpg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../assets/horizon.jpg" Link="horizon.jpg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="Velopack" Version="1.2.161" />
     <Content Include="obj/moviestream-server.exe" Link="moviestream-server.exe" CopyToPublishDirectory="PreserveNewest" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
-  <Target Name="BuildServer" BeforeTargets="PrepareForBuild">
-    <Exec WorkingDirectory="../server" EnvironmentVariables="GOOS=windows;GOARCH=amd64;CGO_ENABLED=0" Command="go build -trimpath -o ../windows/obj/moviestream-server.exe ." />
+  <Target Name="FetchServer" BeforeTargets="PrepareForBuild">
+    <Exec Command="python &quot;$(MSBuildProjectDirectory)/../scripts/fetch-server.py&quot; windows-x64 &quot;$(MSBuildProjectDirectory)/obj/moviestream-server.exe&quot;" />
   </Target>
 </Project>

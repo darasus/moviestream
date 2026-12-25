@@ -128,7 +128,7 @@ fn search_path() -> std::ffi::OsString {
     std::env::join_paths(dirs).unwrap_or_default()
 }
 
-/// Finds the server program: next to this app, in the repo during development, or on PATH.
+/// Finds the server program: next to this app or on PATH.
 pub fn find_binary() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("MOVIESTREAM_SERVER") {
         return Some(PathBuf::from(path));
@@ -139,7 +139,6 @@ pub fn find_binary() -> Option<PathBuf> {
     {
         candidates.push(dir.join("moviestream"));
     }
-    candidates.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("../server/moviestream"));
     if let Some(paths) = std::env::var_os("PATH") {
         candidates.extend(std::env::split_paths(&paths).map(|dir| dir.join("moviestream")));
     }
