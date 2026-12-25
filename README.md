@@ -10,18 +10,18 @@
   &nbsp; · &nbsp; <a href="docs/development.md">Build guide</a>
 </p>
 
-Choose a movie folder on your Mac. MovieStream finds posters, prepares files for playback and remembers where you stopped. Pause on the TV and pick up on your laptop.
+Choose a movie folder on your Mac or Windows PC. MovieStream finds posters, prepares files for playback and remembers where you stopped. Pause on the TV and pick up on your laptop.
 
 The Mac client now builds with SwiftUI, AppKit and AVKit. Find native previews for Windows and Android on [GitHub Releases](https://github.com/darasus/moviestream/releases/latest) and Apple devices in TestFlight. See the [native build and testing guide](docs/native-apps.md).
 
 <details>
 <summary><strong>Explore the library</strong></summary>
 
-On Mac, Apple TV and the web, choose a movie to see its details and pick up where you left off. Here’s the browser view with a sample title.
+On Mac, Windows, Apple TV and the web, choose a movie to see its details and pick up where you left off. Here’s the browser view with a sample title.
 
 ![Movie details for Beyond the Horizon with 1 hour 14 minutes left and controls to resume, start over or mark as watched](docs/browser.jpg)
 
-On Mac, press <kbd>⌘</kbd> + <kbd>F</kbd> to search. In a browser, press <kbd>/</kbd>. Both search by title, genre or file name and let you filter the library by watch status. Apple TV search supports titles and genres.
+Search with <kbd>⌘</kbd> + <kbd>F</kbd> on Mac or <kbd>Ctrl</kbd> + <kbd>F</kbd> on Windows. In a browser, press <kbd>/</kbd>. These apps search by title, genre or file name and let you filter the library by watch status. Apple TV search supports titles and genres.
 
 </details>
 
@@ -50,11 +50,11 @@ On Mac, press <kbd>⌘</kbd> + <kbd>F</kbd> to search. In a browser, press <kbd>
 
 ### Playback and library controls
 
-- **Play When Ready** on Mac, Apple TV or the web moves a movie to the front of the queue. The current conversion finishes first. Keep the details open to start playback automatically or choose **Cancel Autoplay** to prepare without playing. Some browsers require a final click on **Play**.
+- **Play When Ready** on Mac, Windows, Apple TV or the web moves a movie to the front of the queue. The current conversion finishes first. Keep the details open to start playback automatically or choose **Cancel Autoplay** to prepare without playing. Some browsers require a final click on **Play**.
 - **Preparation status** shows the queue position, then a percentage and an estimated time remaining once the conversion has made progress. **Try Again** retries a failed preparation. Opening a queued movie on Apple TV also prioritizes it.
-- **Mac sleep** is delayed during playback and for about 90 seconds after the last stream or playback update. The display can sleep. Keep the laptop lid open and avoid putting the Mac to sleep manually.
-- **Settings → Converted Copies** on Mac shows storage across all folders. Turn off **Prepare automatically** for the selected folder to prepare movies on demand. **Clear Unused Copies** also switches this folder to on-demand mode. It removes idle conversions across folders, preserving active streams, ongoing conversions, originals and history.
-- **Fix Match…** in Mac movie details lets you search TMDB by title and choose the correct release. Select **Restore Automatic Match** to undo a correction. Search requires a TMDB key. A poster beside the movie still takes precedence.
+- **Computer sleep** is delayed during playback and for about 90 seconds after the last stream or playback update. The display can sleep. Keep the laptop lid open and avoid putting the Mac to sleep manually.
+- **Settings → Converted Copies** on Mac and Windows shows storage across all folders. Turn off **Prepare automatically** for the selected folder to prepare movies on demand. **Clear Unused Copies** also switches this folder to on-demand mode. It removes idle conversions across folders, preserving active streams, ongoing conversions, originals and history.
+- **Fix Match…** in Mac and Windows movie details lets you search TMDB by title and choose the correct release. Select **Restore Automatic Match** to undo a correction. Search requires a TMDB key. A poster beside the movie still takes precedence.
 - **Watch history** follows a rename within the same library. Replacing the video, changing its modification time or choosing a different library root can give it a new identity. On upgrade, open your usual movies folder first so old history can be matched by relative path and runtime.
 
 <details>
@@ -80,6 +80,15 @@ Open **Settings** with <kbd>⌘</kbd> + <kbd>,</kbd> to change the movies folder
 Release builds check for updates at launch and every six hours. Downloaded updates install when you quit or choose **Restart to Update**. Turn off scheduled checks in Settings and use **Check for Updates** whenever you like.
 
 The Mac app supports playback with full screen, Picture in Picture, AirPlay and track selection. When TMDB lists a trailer, it opens in a window on Mac or in the browser, and in the YouTube app on Apple TV.
+
+</details>
+
+<details>
+<summary><strong>Windows controls and updates</strong></summary>
+
+Choose a nearby server or enter its address. To host a library, install FFmpeg and ffprobe on PATH and choose a folder on a trusted network. Closing the window while sharing keeps the server running in the system tray. Use the tray to reopen MovieStream, stop sharing or quit.
+
+Open Settings to review storage, copy the server log or check for updates. Installed builds can check every six hours and install on quit. You can also restart to update immediately. See the [Windows guide](docs/native-apps.md#windows) for shortcuts and file controls.
 
 </details>
 

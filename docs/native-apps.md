@@ -12,13 +12,13 @@ The Mac DMG builds the Swift desktop client. The iPhone, iPad, Android, Android 
 
 ## Try a library
 
-Choose **Choose Folder** on Mac, **Share a Movies Folder** on Windows or run the [standalone server](../README.md#run-the-server). The desktop builds bundle the Go server. Install FFmpeg and ffprobe on the hosting computer and make them available on PATH. Only one host can bind port 8765 on the same machine. Sharing allows unauthenticated HTTP access to the selected library on your network. Only share on a trusted LAN.
+Choose **Choose Folder** on Mac, **Choose folder** on Windows or run the [standalone server](../README.md#run-the-server). The desktop builds bundle the Go server. Install FFmpeg and ffprobe on the hosting computer and make them available on PATH. Only one host can bind port 8765 on the same machine. Sharing allows unauthenticated HTTP access to the selected library on your network. Only share on a trusted LAN.
 
-Choose the advertised server on Apple or Android devices, or enter its address, for example `192.168.1.20:8765`. On Windows use the address field. Hosting on Windows works without Bonjour, but other devices need the address unless `dns-sd` is installed on the host. Allow incoming connections on your private network. The Android emulator can reach the development machine at `10.0.2.2:8765`.
+Choose a discovered server on your device or enter its address, for example `192.168.1.20:8765`. The Windows desktop app advertises its library and discovers other hosts over multicast DNS without installing Bonjour. If multicast is blocked, use the address in Settings. Allow incoming connections on your private network. The Android emulator can reach the development machine at `10.0.2.2:8765`.
 
 Browse titles, search, select an episode, request preparation, resume playback or change watched status. The server stores watch history. The clients use native track menus, so playback support depends on installed codecs, especially HEVC and multichannel audio. The server currently prepares files using the same compatibility rules as Apple TV.
 
-The Swift Mac app keeps sharing when the window closes. Use the menu bar to reopen it, stop sharing or quit. Closing the Windows window stops its server. The Mac app manages files, metadata, converted copies and updates. Only locally hosted libraries expose file and storage controls. The Windows preview covers folder hosting and playback.
+Both desktop apps keep a shared folder online after you close the library window. Reopen the app or quit from the Mac menu bar or Windows system tray. File, storage and match controls are available only for folders hosted on this computer.
 
 ## Apple builds
 
@@ -65,3 +65,13 @@ dotnet publish windows/MovieStream.csproj -c Release -r win-x64 -o build/windows
 ```
 
 Keep the publish directory together. The main executable needs its DLLs, resources and `moviestream-server.exe`. For automatic updates use the installer from the [release workflow](../.github/workflows/build.yml).
+
+### Using the Windows app
+
+- Choose a folder to share on a trusted network. The system tray menu opens the app, stops sharing or quits. To resume sharing on launch, turn on **Settings → Resume sharing when MovieStream opens**. Stopping sharing turns that preference off.
+- Use **Ctrl+F** to search, **Ctrl+O** to open a folder, **F5** to refresh, **Esc** to go back and **Ctrl+Q** to quit. Pick a season to browse a show. The In Progress filter includes rewatches.
+- Open a title to play, queue a conversion, cancel autoplay or open a trailer in your browser. Use **J** and **L** to skip ten seconds, **K** to play or pause, **M** to mute and **F** for full screen. Select the track menu for audio and subtitles. The mini player uses Windows compact overlay. Use Cast for compatible Windows receivers. Codec and track availability depend on the machine.
+- When hosting, use **Fix match** to search TMDB or restore the automatic result. Developer builds need `TMDB_TOKEN`. Rename and Recycle show the affected video and matching companion files. Use Explorer for network and removable drives.
+- Settings includes storage, on-demand preparation, server logs and update checks. Clearing unused copies switches this folder to on-demand preparation. Installed builds check on launch and every six hours when automatic checks are enabled. Downloaded versions install on quit or when you choose **Restart to update**.
+
+Run `dotnet run --project tests/Windows -c Release` on any .NET 10 machine for catalog, path and companion tests. Append `-- --server /path/to/moviestream` to exercise a freshly built Go server with FFmpeg on PATH, temporary storage and a generated clip. A clean Windows CI desktop also runs `scripts/test-windows-launch.ps1` to check window creation and shutdown.

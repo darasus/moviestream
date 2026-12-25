@@ -265,6 +265,8 @@ jobs:
       - name: Test Windows file identity and library operations
         working-directory: server
         run: go test ./...
+      - name: Test Windows catalog, paths and companion file operations
+        run: dotnet run --project tests/Windows -c Release
       - name: Publish self-contained WinUI build
         run: |
           dotnet publish windows/MovieStream.csproj -c Release -r win-x64 -o build/windows -p:Version=$env:MOVIESTREAM_VERSION
@@ -272,6 +274,13 @@ jobs:
           foreach ($exe in @("MovieStream.exe", "moviestream-server.exe")) {
             if (!(Test-Path "build/windows/$exe")) { throw "Missing $exe" }
           }
+      - name: Bundle the release metadata provider
+        if: needs.plan.outputs.publish == 'true'
+        working-directory: server
+        env:
+          TMDB_TOKEN: ${{ secrets.TMDB_TOKEN }}
+          CGO_ENABLED: '0'
+        run: go build -trimpath -ldflags="-s -w -X main.builtInTMDBToken=$env:TMDB_TOKEN" -o ../build/windows/moviestream-server.exe .
       - name: Create Windows installer and update feed
         run: |
           dotnet tool install --tool-path tools vpk --version 1.2.161
@@ -281,6 +290,12 @@ jobs:
           if (!(Test-Path dist/releases.win.json)) { throw "Missing Velopack feed" }
           if (!(Test-Path dist/*-Setup.exe)) { throw "Missing installer" }
           if (!(Test-Path dist/*-full.nupkg)) { throw "Missing update package" }
+      - name: Test Windows startup and shutdown from the packaged update
+        run: |
+          $package = Get-Item "dist/MovieStream-$env:MOVIESTREAM_VERSION-full.nupkg"
+          $check = Join-Path $env:RUNNER_TEMP 'windows-launch'
+          [System.IO.Compression.ZipFile]::ExtractToDirectory($package.FullName, $check)
+          ./scripts/test-windows-launch.ps1 -Executable (Join-Path $check 'lib/app/MovieStream.exe')
       - uses: actions/upload-artifact@v5
         with:
           name: moviestream-windows
