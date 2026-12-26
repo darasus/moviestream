@@ -26,7 +26,9 @@ final class ClientUITests: XCTestCase {
         sleep(3)
         XCTAssertFalse(app.alerts.firstMatch.exists)
         XCTAssertFalse(app.buttons["Close player"].exists)
-        let close = app.buttons["Close Button"]
+        // AVKit uses the fullscreen button to dismiss playback on older iOS releases.
+        let dismiss = NSPredicate(format: "identifier IN %@", ["Close Button", "Fullscreen Button"])
+        let close = app.buttons.matching(dismiss).firstMatch
         if !close.exists || !close.isHittable { app.tap() }
         XCTAssertTrue(close.wait(for: \.isHittable, toEqual: true, timeout: 5))
         close.tap()
