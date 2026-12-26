@@ -1,22 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 100 100">
   <defs>
     <linearGradient id="depth" x1="0" x2=".28" y1="0" y2="1">
-      <stop stop-color="#17234a"/>
-      <stop offset=".54" stop-color="#090b20"/>
-      <stop offset="1" stop-color="#080516"/>
+      <stop stop-color="#151e42"/>
+      <stop offset=".54" stop-color="#080c22"/>
+      <stop offset="1" stop-color="#09071c"/>
     </linearGradient>
     <radialGradient id="ice" cx=".1" cy="0" r=".74">
-      <stop stop-color="#5abaff" stop-opacity=".66"/>
-      <stop offset=".54" stop-color="#3055d6" stop-opacity=".24"/>
+      <stop stop-color="#66b9ff" stop-opacity=".75"/>
+      <stop offset=".54" stop-color="#264edf" stop-opacity=".3"/>
       <stop offset="1" stop-color="#1b337e" stop-opacity="0"/>
     </radialGradient>
-    <radialGradient id="ember" cx=".99" cy=".9" r=".8">
-      <stop stop-color="#e74aaf" stop-opacity=".58"/>
+    <radialGradient id="ember" cx="1" cy=".88" r=".72">
+      <stop stop-color="#ee489c" stop-opacity=".53"/>
       <stop offset=".53" stop-color="#872eb7" stop-opacity=".23"/>
       <stop offset="1" stop-color="#181147" stop-opacity="0"/>
     </radialGradient>
     <radialGradient id="violet" cx=".18" cy="1.08" r=".65">
-      <stop stop-color="#563ad7" stop-opacity=".53"/>
+      <stop stop-color="#5530d8" stop-opacity=".53"/>
       <stop offset="1" stop-color="#271166" stop-opacity="0"/>
     </radialGradient>
   </defs>
