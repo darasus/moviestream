@@ -3,7 +3,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-feature android:name="android.software.leanback" android:required="false"/>
     <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
-    <application android:label="MovieStream" android:icon="@drawable/mark" android:banner="@drawable/banner"
+    <application android:label="MovieStream" android:icon="@mipmap/ic_launcher" android:banner="@drawable/banner"
         android:theme="@android:style/Theme.Material.NoActionBar" android:usesCleartextTraffic="true"
         android:allowBackup="false" android:supportsRtl="true">
         <activity android:name=".PlayerActivity" android:exported="false"

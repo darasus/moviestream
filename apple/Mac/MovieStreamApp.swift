@@ -96,7 +96,15 @@ final class MovieStreamApp: NSObject, NSApplicationDelegate, NSWindowDelegate, N
         NSApp.windowsMenu = windows
         NSApp.mainMenu = bar
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        status.button?.image = NSImage(systemSymbolName: "play.rectangle.fill", accessibilityDescription: "MovieStream")
+        // Keep the full-color window mark intact while macOS tints its menu bar copy.
+        if let icon = NSImage(named: "mark")?.copy() as? NSImage {
+            icon.size = NSSize(width: 17, height: 17)
+            icon.isTemplate = true
+            icon.accessibilityDescription = "MovieStream"
+            status.button?.image = icon
+        } else {
+            status.button?.image = NSImage(systemSymbolName: "play.rectangle.fill", accessibilityDescription: "MovieStream")
+        }
         status.button?.toolTip = "MovieStream"
         status.menu = NSMenu()
         status.menu?.delegate = self
