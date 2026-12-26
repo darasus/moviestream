@@ -1,22 +1,27 @@
-name: Check MovieStream store submissions
+name: Submit MovieStream 0.8.8 for Apple review
 on:
   push:
     branches: [release/apple-status-0.8.8]
-    paths: ['.github/workflows/apple-status.yml', 'scripts/apple-status.mjs']
+    paths: ['.github/workflows/apple-status.yml', 'scripts/submit-088.mjs']
+concurrency: moviestream-apple-review-088
 permissions:
   contents: read
 jobs:
   status:
     runs-on: ubuntu-latest
     if: github.repository == 'darasus/moviestream'
-    timeout-minutes: 3
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Check release state
+      - name: Submit iOS and tvOS release
         env:
           KEY: ${{ secrets.ASC_KEY_P8 }}
           KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ISSUER: ${{ secrets.ASC_ISSUER_ID }}
-        run: node scripts/apple-status.mjs
+        run: |
+          status=0
+          node scripts/submit-088.mjs submit-0.8.8-77.1 || status=$?
+          node scripts/apple-status.mjs
+          exit "$status"
