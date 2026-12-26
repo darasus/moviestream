@@ -21,11 +21,16 @@ final class ClientUITests: XCTestCase {
         let play = app.buttons["play-title"]
         XCTAssertTrue(play.waitForExistence(timeout: 5))
         play.tap()
-        let close = app.buttons["Close player"]
-        XCTAssertTrue(close.waitForExistence(timeout: 8))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        addTeardownBlock { XCUIDevice.shared.orientation = .portrait }
         sleep(3)
         XCTAssertFalse(app.alerts.firstMatch.exists)
+        XCTAssertFalse(app.buttons["Close player"].exists)
+        let close = app.buttons["Close Button"]
+        if !close.exists || !close.isHittable { app.tap() }
+        XCTAssertTrue(close.wait(for: \.isHittable, toEqual: true, timeout: 5))
         close.tap()
-        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(play.wait(for: \.isHittable, toEqual: true, timeout: 5))
     }
 }
