@@ -4,6 +4,7 @@ import XCTest
 final class ClientUITests: XCTestCase {
     func testLibraryAndPlayer() {
         continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launchArguments = ["-server", "none"]
         app.launch()
@@ -17,6 +18,15 @@ final class ClientUITests: XCTestCase {
         XCTAssertTrue(feature.label.contains("Horizon"))
         let movie = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'continue-' AND label CONTAINS 'Horizon'")).firstMatch
         XCTAssertTrue(movie.waitForExistence(timeout: 10))
+        let count = app.staticTexts["catalog-count"]
+        for status in ["Watched", "Unwatched", "All"] {
+            let tab = app.buttons[status]
+            tab.tap()
+            XCTAssertTrue(tab.isSelected)
+            XCTAssertEqual(count.label, status == "Watched" ? "0" : "1")
+            XCTAssertTrue(feature.label.contains("Horizon"))
+            XCTAssertTrue(movie.exists)
+        }
         movie.tap()
         let play = app.buttons["play-title"]
         XCTAssertTrue(play.waitForExistence(timeout: 5))
