@@ -2,7 +2,23 @@ import XCTest
 
 // Run with the isolated server started by scripts/test-ios.sh.
 final class ClientUITests: XCTestCase {
-    func testLibraryAndPlayer() {
+    private func setWatched(_ watched: Bool, id: String) throws {
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:18765/api/movies/\(id)/progress"))
+        var request = URLRequest(url: url)
+        request.httpMethod = "PUT"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "position": watched ? 0 : 20, "duration": 90, "watched": watched
+        ])
+        let saved = expectation(description: "Update test library")
+        URLSession.shared.dataTask(with: request) { _, response, _ in
+            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+            saved.fulfill()
+        }.resume()
+        wait(for: [saved], timeout: 5)
+    }
+
+    func testLibraryAndPlayer() throws {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
@@ -27,6 +43,39 @@ final class ClientUITests: XCTestCase {
             XCTAssertTrue(feature.label.contains("Horizon"))
             XCTAssertTrue(movie.exists)
         }
+        app.buttons["Search"].tap()
+        let search = app.textFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 3))
+        search.typeText("Other")
+        XCTAssertEqual(count.label, "0")
+        app.buttons["Close search"].tap()
+        XCTAssertTrue(movie.waitForExistence(timeout: 3))
+
+        // Change only the server. An unarmed pull must leave the local shelf intact.
+        let id = String(movie.identifier.dropFirst("continue-".count))
+        try setWatched(true, id: id)
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.27))
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 48)))
+        XCTAssertFalse(movie.waitForNonExistence(timeout: 1))
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 210)),
+                    withVelocity: .slow, thenHoldForDuration: 0.3)
+        XCTAssertTrue(movie.waitForNonExistence(timeout: 5))
+        app.buttons["Watched"].tap()
+        XCTAssertEqual(count.label, "1")
+        app.buttons["All"].tap()
+
+        try setWatched(false, id: id)
+        app.buttons["Settings"].tap()
+        XCTAssertTrue(app.staticTexts["MovieStream QA"].waitForExistence(timeout: 5))
+        app.buttons["Switch Server"].tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        app.buttons["Cancel server switch"].tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["MovieStream QA"].exists)
+        XCTAssertTrue(app.buttons["Disconnect"].exists)
+        app.buttons["Refresh Library"].tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(movie.waitForExistence(timeout: 5))
         movie.tap()
         let play = app.buttons["play-title"]
         XCTAssertTrue(play.waitForExistence(timeout: 5))

@@ -6,8 +6,10 @@ struct Catalog: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var typeSize
     private var inset: CGFloat { sizeClass == .regular ? 20 : 16 }
-    private var landscapeWidth: CGFloat { sizeClass == .regular ? 320 : 252 }
     @State private var search = ""
+    @State private var searching = false
+    @State private var lastRefresh: Date?
+    @FocusState private var searchFocused: Bool
     @State private var playing: Movie?
     @State private var filter = WatchFilter.all
 
@@ -18,125 +20,180 @@ struct Catalog: View {
         }.sorted { ($0.episode?.latestAdded ?? $0.added) > ($1.episode?.latestAdded ?? $1.added) }
     }
 
+    @discardableResult
+    private func refresh() async -> Bool {
+        guard !model.isLoading else { return false }
+        await model.refresh()
+        guard !Task.isCancelled, model.loadError == nil else { return false }
+        lastRefresh = Date()
+        return true
+    }
+
     var body: some View {
         NavigationStack {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
-                    if let error = model.loadError {
-                        Label(error, systemImage: "wifi.exclamationmark").foregroundStyle(.orange)
-                        Button("Try Again") { Task { await model.refresh() } }
-                    }
-                    let continuing = model.movies.filter { $0.resumePosition != nil }
-                        .sorted { ($0.watchedAt ?? 0) > ($1.watchedAt ?? 0) }
-                    let matches = matchingMovies
-                    let titles = matches.filter { movie in
-                        guard let episode = movie.episode, episode.count > 1,
-                              search.isEmpty || episode.series.localizedStandardContains(search) else { return true }
-                        return episode.first
-                    }
-                    if search.isEmpty, !titles.isEmpty {
-                        Feature(movies: Array((continuing.prefix(1) + titles.filter { $0.id != continuing.first?.id }).prefix(5)),
-                                playing: $playing)
-                    }
-                    if search.isEmpty, !continuing.isEmpty {
-                        Text("Continue Watching").font(.title2.bold()).tracking(-0.5)
-                        ScrollView(.horizontal) {
-                            LazyHStack(alignment: .top, spacing: 14) {
-                                ForEach(continuing) { m in
-                                    NavigationLink(value: m.id) {
-                                        VStack(alignment: .leading, spacing: 7) {
-                                            Artwork(movie: m, wide: true).frame(width: 235, height: 132)
-                                                .overlay(alignment: .bottomLeading) {
-                                                    VStack(alignment: .leading, spacing: 8) {
-                                                        if let left = m.timeLeft {
-                                                            Label(left, systemImage: "play.fill").font(.caption.weight(.semibold))
-                                                        }
-                                                        if let fraction = m.watchedFraction { PlaybackTrack(fraction: fraction) }
-                                                    }
-                                                    .padding(12).padding(.top, 20)
-                                                    .background(LinearGradient(colors: [.clear, .black.opacity(0.85)],
-                                                                               startPoint: .top, endPoint: .bottom))
-                                                }
-                                                .clipShape(.rect(cornerRadius: 14))
-                                            Caption(title: m.episode?.series ?? m.title, subtitle: m.episode?.label ?? m.details)
-                                        }.frame(width: 235, alignment: .leading).contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityLabel([m.title, m.episode?.label, m.timeLeft].compactMap { $0 }.joined(separator: ", "))
-                                    .accessibilityIdentifier("continue-\(m.id)")
-                                }
-                            }.scrollTargetLayout()
-                        }.scrollIndicators(.hidden).scrollTargetBehavior(.viewAligned).scrollClipDisabled()
-                    }
-                    let results = filter == .all ? titles : matches.filter { $0.isWatched == (filter == .watched) }
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(search.isEmpty ? "Movies & Shows" : "Search Results").font(.title2.bold()).tracking(-0.5)
-                        Text(results.count, format: .number).font(.headline).foregroundStyle(.secondary).monospacedDigit()
-                            .accessibilityIdentifier("catalog-count")
-                    }
-                    WatchTabs(selection: $filter)
-                        .frame(maxWidth: sizeClass == .regular ? 370 : .infinity).padding(.bottom, 4)
-                    if model.isLoading && model.movies.isEmpty {
-                        ProgressView()
-                    } else if results.isEmpty && model.loadError == nil {
-                        ContentUnavailableView(search.isEmpty ? "No titles here" : "No results",
-                                               systemImage: "film")
-                    }
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 245 : 138), spacing: 14)],
-                              alignment: .leading, spacing: 22) {
-                        ForEach(results) { m in
-                            NavigationLink(value: m.id) {
-                                VStack(alignment: .leading, spacing: 9) {
-                                    Artwork(movie: m).aspectRatio(2/3, contentMode: .fit)
-                                        .overlay(alignment: .bottom) {
-                                            if m.episode == nil || filter != .all {
-                                                if let fraction = m.watchedFraction {
-                                                    PlaybackTrack(fraction: fraction).padding(10).padding(.top, 26)
-                                                        .background(LinearGradient(colors: [.clear, .black.opacity(0.82)],
-                                                                                   startPoint: .top, endPoint: .bottom))
-                                                } else if m.isWatched {
-                                                    Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette)
-                                                        .foregroundStyle(.black, .white).padding(9)
-                                                        .frame(maxWidth: .infinity, alignment: .trailing).accessibilityLabel("Watched")
-                                                }
-                                            }
-                                        }.clipShape(.rect(cornerRadius: 12))
-                                    Caption(title: m.episode?.series ?? m.title, subtitle: m.episode.map {
-                                        filter == .all && $0.first ? "\($0.count) episodes" : $0.label
-                                    } ?? m.details)
-                                }.contentShape(Rectangle())
-                            }.buttonStyle(.plain)
-                        }
-                    }
-                    if !model.movies.isEmpty {
-                        Text("Movie details and artwork from TMDB. This product is not endorsed or certified by TMDB.")
-                            .foregroundStyle(.secondary).font(.caption)
-                    }
-                }.padding(.horizontal, inset).padding(.top, 12).padding(.bottom, 28)
-            }
-            .navigationTitle(model.server?.name ?? "MovieStream")
-            .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $search, prompt: "Movies, shows or genres")
-            .refreshable { await model.refresh() }
-            .toolbar {
-                Button { Task { await model.refresh() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-                Button {
-                    model.forgetServer()
-                } label: {
-                    Label("Disconnect", systemImage: "eject")
+            VStack(spacing: 0) {
+                header
+                FilmstripScrollView(refresh: refresh) {
+                    library
                 }
             }
+            .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: String.self) { id in
                 Details(id: id, playing: $playing)
             }
         }
-        .task(id: phase) { if phase == .active { await model.refresh() } }
+        .task(id: phase) { if phase == .active { await refresh() } }
         .fullScreenCover(item: $playing) { movie in
             if let api = model.api {
                 PlayerView(url: api.url(movie.streamURL), movie: movie, startAt: movie.resumePosition ?? 0,
                            model: model) { playing = nil }.ignoresSafeArea()
             }
         }
+    }
+
+    private var header: some View {
+        HStack(spacing: 9) {
+            if searching {
+                HStack {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("Movies, shows or genres", text: $search)
+                        .focused($searchFocused).submitLabel(.search).autocorrectionDisabled()
+                        .onAppear { searchFocused = true }
+                    if !search.isEmpty {
+                        Button { search = "" } label: {
+                            Image(systemName: "xmark.circle.fill").frame(width: 36, height: 44).contentShape(Rectangle())
+                        }.accessibilityLabel("Clear search")
+                    }
+                }
+                .padding(.horizontal, 14).frame(minHeight: 46).movieGlass()
+                Button {
+                    search = ""
+                    searching = false
+                } label: { headerIcon("xmark") }
+                .accessibilityLabel("Close search")
+            } else {
+                HStack(spacing: 6) {
+                    MovieStreamMark().frame(width: 34, height: 34)
+                    Text("MovieStream").font(.title2.bold()).tracking(-0.65)
+                        .lineLimit(1).minimumScaleFactor(0.65)
+                }.dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                Spacer(minLength: 0)
+                Button { searching = true } label: { headerIcon("magnifyingglass") }
+                    .accessibilityLabel("Search")
+                NavigationLink {
+                    LibrarySettings(lastRefresh: $lastRefresh, refresh: refresh)
+                } label: { headerIcon("gearshape") }
+                .accessibilityLabel("Settings")
+            }
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, inset).padding(.vertical, 5)
+        .background {
+            RadialGradient(colors: [.indigo.opacity(0.18), .clear], center: .center,
+                           startRadius: 0, endRadius: 90)
+                .frame(width: 190, height: 180).frame(maxWidth: .infinity, alignment: .trailing)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func headerIcon(_ name: String) -> some View {
+        Image(systemName: name).font(.system(size: 20, weight: .medium))
+            .frame(width: 46, height: 46).contentShape(Circle()).movieGlass(shape: Circle())
+    }
+
+    private var library: some View {
+        LazyVStack(alignment: .leading, spacing: 14) {
+            if let error = model.loadError {
+                Label(error, systemImage: "wifi.exclamationmark").foregroundStyle(.orange)
+                Button("Try Again") { Task { await refresh() } }.movieButton().disabled(model.isLoading)
+            }
+            let continuing = model.movies.filter { $0.resumePosition != nil }
+                .sorted { ($0.watchedAt ?? 0) > ($1.watchedAt ?? 0) }
+            let matches = matchingMovies
+            let titles = matches.filter { movie in
+                guard let episode = movie.episode, episode.count > 1,
+                      search.isEmpty || episode.series.localizedStandardContains(search) else { return true }
+                return episode.first
+            }
+            if !searching, !titles.isEmpty {
+                Feature(movies: Array((continuing.prefix(1) + titles.filter { $0.id != continuing.first?.id }).prefix(5)),
+                        playing: $playing)
+            }
+            if !searching, !continuing.isEmpty {
+                Text("Continue Watching").font(.title2.bold()).tracking(-0.5)
+                ScrollView(.horizontal) {
+                    LazyHStack(alignment: .top, spacing: 14) {
+                        ForEach(continuing) { m in
+                            NavigationLink(value: m.id) {
+                                VStack(alignment: .leading, spacing: 7) {
+                                    Artwork(movie: m, wide: true).frame(width: 235, height: 132)
+                                        .overlay(alignment: .bottomLeading) {
+                                            VStack(alignment: .leading, spacing: 8) {
+                                                if let left = m.timeLeft {
+                                                    Label(left, systemImage: "play.fill").font(.caption.weight(.semibold))
+                                                }
+                                                if let fraction = m.watchedFraction { PlaybackTrack(fraction: fraction) }
+                                            }
+                                            .padding(12).padding(.top, 20)
+                                            .background(LinearGradient(colors: [.clear, .black.opacity(0.85)],
+                                                                       startPoint: .top, endPoint: .bottom))
+                                        }
+                                        .clipShape(.rect(cornerRadius: 14))
+                                    Caption(title: m.episode?.series ?? m.title, subtitle: m.episode?.label ?? m.details)
+                                }.frame(width: 235, alignment: .leading).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel([m.title, m.episode?.label, m.timeLeft].compactMap { $0 }.joined(separator: ", "))
+                            .accessibilityIdentifier("continue-\(m.id)")
+                        }
+                    }.scrollTargetLayout()
+                }.scrollIndicators(.hidden).scrollTargetBehavior(.viewAligned).scrollClipDisabled()
+            }
+            let results = filter == .all ? titles : matches.filter { $0.isWatched == (filter == .watched) }
+            HStack(alignment: .firstTextBaseline) {
+                Text(!searching ? "Movies & Shows" : "Search Results").font(.title2.bold()).tracking(-0.5)
+                Text(results.count, format: .number).font(.headline).foregroundStyle(.secondary).monospacedDigit()
+                    .accessibilityIdentifier("catalog-count")
+            }
+            WatchTabs(selection: $filter)
+                .frame(maxWidth: sizeClass == .regular ? 370 : .infinity).padding(.bottom, 4)
+            if model.isLoading && model.movies.isEmpty {
+                ProgressView()
+            } else if results.isEmpty && model.loadError == nil {
+                ContentUnavailableView(search.isEmpty ? "No titles here" : "No results",
+                                       systemImage: "film")
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 245 : 138), spacing: 14)],
+                      alignment: .leading, spacing: 22) {
+                ForEach(results) { m in
+                    NavigationLink(value: m.id) {
+                        VStack(alignment: .leading, spacing: 9) {
+                            Artwork(movie: m).aspectRatio(2/3, contentMode: .fit)
+                                .overlay(alignment: .bottom) {
+                                    if m.episode == nil || filter != .all {
+                                        if let fraction = m.watchedFraction {
+                                            PlaybackTrack(fraction: fraction).padding(10).padding(.top, 26)
+                                                .background(LinearGradient(colors: [.clear, .black.opacity(0.82)],
+                                                                           startPoint: .top, endPoint: .bottom))
+                                        } else if m.isWatched {
+                                            Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette)
+                                                .foregroundStyle(.black, .white).padding(9)
+                                                .frame(maxWidth: .infinity, alignment: .trailing).accessibilityLabel("Watched")
+                                        }
+                                    }
+                                }.clipShape(.rect(cornerRadius: 12))
+                            Caption(title: m.episode?.series ?? m.title, subtitle: m.episode.map {
+                                filter == .all && $0.first ? "\($0.count) episodes" : $0.label
+                            } ?? m.details)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+            }
+            if !model.movies.isEmpty {
+                Text("Movie details and artwork from TMDB. This product is not endorsed or certified by TMDB.")
+                    .foregroundStyle(.secondary).font(.caption)
+            }
+        }.padding(.horizontal, inset).padding(.top, 12).padding(.bottom, 28)
     }
 }
 
@@ -148,11 +205,10 @@ private struct WatchTabs: View {
     @Binding var selection: WatchFilter
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Namespace private var indicator
 
     var body: some View {
         let stacked = typeSize.isAccessibilitySize
-        let layout = stacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
         layout {
             ForEach(WatchFilter.allCases, id: \.self) { tab in
                 let selected = selection == tab
@@ -160,26 +216,17 @@ private struct WatchTabs: View {
                     selection = tab
                 } label: {
                     Text(tab.rawValue)
-                        .font(.headline)
-                        .foregroundStyle(selected ? .primary : .secondary)
+                        .font(.subheadline.weight(.semibold))
                         .lineLimit(1).minimumScaleFactor(0.75)
                         .padding(.horizontal, 6).padding(.vertical, 8)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .contentShape(Rectangle())
                 }
-                .matchedGeometryEffect(id: tab, in: indicator)
+                .movieGlass(tint: selected ? .cyan.opacity(0.34) : nil)
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
         .buttonStyle(.plain)
-        .background {
-            Capsule().fill(Color(white: 0.30))
-                .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 0.75))
-                .shadow(color: .black.opacity(0.45), radius: 1, y: 1)
-                .matchedGeometryEffect(id: selection, in: indicator, isSource: false)
-        }
-        .padding(3)
-        .background(Color(white: 0.18), in: .rect(cornerRadius: stacked ? 26 : 100))
         .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: selection)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Watch status")
@@ -243,7 +290,7 @@ private struct Feature: View {
                         }.accessibilityLabel(step < 0 ? "Previous title" : "Next title")
                     }
                 }
-                .buttonStyle(.plain).background(.ultraThinMaterial, in: Capsule())
+                .buttonStyle(.plain).movieGlass()
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
             Spacer(minLength: 40)
@@ -266,7 +313,7 @@ private struct Feature: View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) { actions(movie, group: group) }.fixedSize()
                 VStack(alignment: .leading, spacing: 10) { actions(movie, group: group) }
-            }.controlSize(.large).padding(.top, 6)
+            }.font(.body.weight(.semibold)).padding(.top, 6)
         }
         .padding(inset).frame(maxWidth: .infinity, minHeight: wide ? 375 : 322, alignment: .bottomLeading)
         .background {
@@ -285,12 +332,14 @@ private struct Feature: View {
         if movie.status == .ready && !group {
             Button { playing = movie } label: {
                 Label(movie.resumePosition == nil ? "Play" : "Resume", systemImage: "play.fill")
-            }.buttonStyle(.borderedProminent).tint(.white).foregroundStyle(.black).buttonBorderShape(.capsule)
+                    .padding(.horizontal, 20).frame(minHeight: 48).contentShape(Capsule())
+            }.buttonStyle(.plain).movieGlass(tint: .white.opacity(0.27))
         }
         NavigationLink(value: movie.id) {
             Label(group ? "Episodes" : "More Info", systemImage: group ? "list.bullet" : "info.circle")
+                .padding(.horizontal, 20).frame(minHeight: 48).contentShape(Capsule())
         }
-        .buttonStyle(.bordered).tint(.white).buttonBorderShape(.capsule)
+        .buttonStyle(.plain).movieGlass()
         .accessibilityLabel(group ? "Episodes of \(movie.episode?.series ?? movie.title)" : "More info about \(movie.title)")
         .accessibilityIdentifier("featured-info")
     }
@@ -368,9 +417,10 @@ private struct Details: View {
                                     Spacer()
                                     if episode.isWatched { Image(systemName: "checkmark") }
                                     Text(episode.timeLeft ?? episode.details).font(.footnote).foregroundStyle(.secondary)
-                                }.padding(16).background(episode.id == current ? Color.cyan.opacity(0.16) : Color(uiColor: .secondarySystemBackground),
-                                                         in: .rect(cornerRadius: 16))
+                                }.padding(16).contentShape(Rectangle())
                             }.buttonStyle(.plain)
+                            .movieGlass(tint: episode.id == current ? .cyan.opacity(0.25) : nil,
+                                        shape: RoundedRectangle(cornerRadius: 16))
                         }
                     }
                 }.frame(maxWidth: 760, alignment: .leading).padding(20)

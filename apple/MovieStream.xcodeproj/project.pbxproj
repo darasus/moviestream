@@ -13,6 +13,7 @@
 		41C8C027284FDF8C181733BA /* LibraryFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8F8762A2F363F2F7C7357D0 /* LibraryFiles.swift */; };
 		4CF1A8A02CEB4EDB08493523 /* Model.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6328286498A2CD05D638E9A1 /* Model.swift */; };
 		521BEE2E352C6C5D1FD6F617 /* Catalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 165778017F33EF9A39BED2F9 /* Catalog.swift */; };
+		80BB516030DB67CC5E0E339A /* LibrarySettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 596F2CA14730F9FFEA83D3CA /* LibrarySettings.swift */; };
 		83D8E53AF2E1810A153E8FCC /* PlaybackSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A3B35C8630BC1A556514A8B /* PlaybackSession.swift */; };
 		86C49E83F7E06035F6B6523C /* mark.png in Resources */ = {isa = PBXBuildFile; fileRef = E0695B806BCCA8EF4E7DCEE5 /* mark.png */; };
 		915F8A4BB44850B53D48C32A /* Updates.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5EE6492A46649BB33379511 /* Updates.swift */; };
@@ -20,6 +21,7 @@
 		96CADD20B949BB83B0937C7D /* Details.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFE596F1BAFC48317BED91D0 /* Details.swift */; };
 		9C8B045B31CFD90A9E160368 /* MovieMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1D39516BC29BFB872E6FC94 /* MovieMetadata.swift */; };
 		A190B109992A779210FC5854 /* Connection.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAE0227920897E82064F59F4 /* Connection.swift */; };
+		A58A78AAD7D57AE60324FA26 /* FilmstripScrollView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC58FA3C443A1C496FCCE8F8 /* FilmstripScrollView.swift */; };
 		A8BC97CBE76752B609123375 /* MacPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18B8EB98F4DFF8CEEC049DD9 /* MacPlayer.swift */; };
 		A936F2499F01E96F6F8C1EE1 /* StreamLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5E0380015EF14C5C43346C4 /* StreamLoader.swift */; };
 		AF95816E06C0642A324867ED /* MacRoot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8831899E1660DDF1B7CA5272 /* MacRoot.swift */; };
@@ -59,6 +61,7 @@
 		3644170ED73DF2C66677D7CB /* Catalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Catalog.swift; sourceTree = "<group>"; };
 		4A3B35C8630BC1A556514A8B /* PlaybackSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackSession.swift; sourceTree = "<group>"; };
 		4F4F7AA6B24B9F1515FC5683 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		596F2CA14730F9FFEA83D3CA /* LibrarySettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibrarySettings.swift; sourceTree = "<group>"; };
 		5D3CD67A382193A497330285 /* MovieStreamApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovieStreamApp.swift; sourceTree = "<group>"; };
 		6328286498A2CD05D638E9A1 /* Model.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Model.swift; sourceTree = "<group>"; };
 		69E39B4E8D73C9987A12E19F /* Mac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Mac.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -71,6 +74,7 @@
 		B87E5EBAFE00785FDA78798A /* horizon.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = horizon.jpg; sourceTree = "<group>"; };
 		B8F8762A2F363F2F7C7357D0 /* LibraryFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryFiles.swift; sourceTree = "<group>"; };
 		C2AEDAFEC683846BBF4181B2 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		CC58FA3C443A1C496FCCE8F8 /* FilmstripScrollView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilmstripScrollView.swift; sourceTree = "<group>"; };
 		E0695B806BCCA8EF4E7DCEE5 /* mark.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = mark.png; sourceTree = "<group>"; };
 		EFE596F1BAFC48317BED91D0 /* Details.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Details.swift; sourceTree = "<group>"; };
 		F0A984EF216E37A888C76B2D /* MovieStreamApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovieStreamApp.swift; sourceTree = "<group>"; };
@@ -158,7 +162,9 @@
 			isa = PBXGroup;
 			children = (
 				165778017F33EF9A39BED2F9 /* Catalog.swift */,
+				CC58FA3C443A1C496FCCE8F8 /* FilmstripScrollView.swift */,
 				C2AEDAFEC683846BBF4181B2 /* Info.plist */,
+				596F2CA14730F9FFEA83D3CA /* LibrarySettings.swift */,
 				5D3CD67A382193A497330285 /* MovieStreamApp.swift */,
 			);
 			path = iOS;
@@ -342,6 +348,8 @@
 			files = (
 				521BEE2E352C6C5D1FD6F617 /* Catalog.swift in Sources */,
 				D966C6F29DE041952C8539A4 /* Connection.swift in Sources */,
+				A58A78AAD7D57AE60324FA26 /* FilmstripScrollView.swift in Sources */,
+				80BB516030DB67CC5E0E339A /* LibrarySettings.swift in Sources */,
 				EF4B9E5613EA7AB8FF73FE80 /* Model.swift in Sources */,
 				CF5D0C71BDCE73E9DBEEFAE9 /* MovieMetadata.swift in Sources */,
 				B428077116BCB3AC1887F4AA /* MovieStreamApp.swift in Sources */,
