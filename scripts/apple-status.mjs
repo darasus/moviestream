@@ -46,3 +46,14 @@ for (const row of builds.data) {
       row.attributes.processingState, beta?.internalBuildState, beta?.externalBuildState);
   }
 }
+for(const v of versions.data) {
+  const review = (await get('/v1/appStoreVersions/'+v.id+'/appStoreReviewDetail')).data;
+  console.log(v.attributes.platform,'Reviewer setup', Boolean(review?.attributes?.contactEmail), 'demo account', review?.attributes?.demoAccountRequired, 'notes length',review?.attributes?.notes?.length,'trial noted',/trial/i.test(review?.attributes?.notes));
+  for (const l of (await get('/v1/appStoreVersions/'+v.id+'/appStoreVersionLocalizations')).data) {
+    console.log(v.attributes.platform,'Listing', l.attributes.locale,'trial noted',/trial/i.test(l.attributes.description),'free claims',/free/i.test(l.attributes.description));
+    for (const set of (await get('/v1/appStoreVersionLocalizations/'+l.id+'/appScreenshotSets')).data) {
+      const shots = (await get('/v1/appScreenshotSets/'+set.id+'/appScreenshots')).data;
+      console.log('Media',set.attributes.screenshotDisplayType,shots.length, shots.map(s=>s.attributes.assetDeliveryState.state).join(' '));
+    }
+  }
+}
