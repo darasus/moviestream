@@ -1,0 +1,21 @@
+{
+  "fill": "system-light",
+  "fill-specializations": [
+    { "appearance": "dark", "value": "system-dark" }
+  ],
+  "groups": [
+    {
+      "name": "Stream",
+      "layers": [
+        {
+          "name": "Ribbons",
+          "image-name": "Ribbons.svg",
+          "position": { "scale": 0.76, "translation-in-points": [46, 0] }
+        }
+      ],
+      "shadow": { "kind": "neutral", "opacity": 0.32 },
+      "translucency": { "enabled": true, "value": 0.1 }
+    }
+  ],
+  "supported-platforms": { "squares": "shared" }
+}

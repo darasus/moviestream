@@ -44,9 +44,10 @@ func tile(_ size: Int) -> Data {
     }
 }
 
-// iPhone and iPad share one opaque, unmasked master. Android also uses a
-// small square tile in Compose, independently of the adaptive launcher icon.
-try save(tile(1024), "apple/iOS/Assets.xcassets/AppIcon.appiconset/MovieStream.png")
+// Icon Composer supplies the system background and appearance variants.
+try save(Data(contentsOf: URL(fileURLWithPath: "assets/mark.svg")), "apple/AppIcon.icon/Assets/Ribbons.svg")
+
+// Compose uses a small square tile independently of the adaptive launcher icon.
 try save(tile(180), "\(android)/drawable-nodpi/mark.png")
 
 // 108 dp at xxxhdpi. Leave the outside 18 dp clear of the foreground mark.

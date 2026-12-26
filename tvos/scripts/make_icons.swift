@@ -36,7 +36,9 @@ func render(_ w: Int, _ h: Int, _ layer: Layer, _ path: String) {
     let bounds = CGRect(x: 0, y: 0, width: W, height: H)
     switch layer {
     case .back:
-        background.draw(in: bounds)
+        // Keep the tvOS parallax layers separate and match the light Apple icon.
+        let pearl = NSGradient(starting: .white, ending: NSColor(srgbRed: 0.95, green: 0.95, blue: 0.96, alpha: 1))!
+        pearl.draw(in: bounds, angle: -90)
     case .front:
         let side = H * 0.76
         // The wider left edge of the play symbol puts its visual center left of its bounds.

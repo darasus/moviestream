@@ -96,10 +96,11 @@ SIMULATOR_UDID="<tvOS simulator UDID>" TRACK_LANGUAGE=en START_SECONDS=20 \
 
 ## MovieStream artwork
 
-The apps share the ribbon logo in `assets/mark.svg` and the icon background in `scripts/icon-background.svg`. After editing either SVG, run all three commands from the repository root on macOS. They regenerate the Mac icon, Apple TV layers and Top Shelf images, shared in-app mark, iPhone and iPad icon, Android launcher layers and TV banner, and Windows icon.
+All apps share the ribbon logo in `assets/mark.svg`. The Mac, iPhone and iPad targets use `apple/AppIcon.icon` for system backgrounds and appearance variants. Edit its layers in Icon Composer. Xcode generates the legacy icons during the build. Apple TV uses a separate layered icon. Its Top Shelf artwork and the Android assets use `scripts/icon-background.svg`.
+
+After editing either SVG, run these commands from the repository root on macOS to refresh the Icon Composer foreground, Apple TV assets, shared in-app mark, Android icons and banner, and Windows icon.
 
 ```sh
-swift desktop/icon/make-icon.swift
 swift scripts/make-icons.swift
 swift tvos/scripts/make_icons.swift tvos/Movies
 ```
