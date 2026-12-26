@@ -32,41 +32,77 @@ struct Catalog: View {
                     }
                     let continuing = model.movies.filter { $0.resumePosition != nil }
                         .sorted { ($0.watchedAt ?? 0) > ($1.watchedAt ?? 0) }
-                    if !continuing.isEmpty && search.isEmpty && filter == "All" {
-                        Text("Continue Watching").font(.title2.bold())
+                    let results = titles
+                    let browsing = search.isEmpty && filter == "All"
+                    if browsing, !results.isEmpty {
+                        Feature(movies: Array((continuing.prefix(1) + results.filter { $0.id != continuing.first?.id }).prefix(5)),
+                                playing: $playing)
+                    }
+                    if !continuing.isEmpty && browsing {
+                        Text("Continue Watching").font(.title2.bold()).tracking(-0.5)
                         ScrollView(.horizontal) {
                             LazyHStack(alignment: .top, spacing: 14) {
                                 ForEach(continuing) { m in
                                     NavigationLink(value: m.id) {
-                                        VStack(alignment: .leading, spacing: 9) {
-                                            Artwork(movie: m, wide: true, progress: m.watchedFraction)
-                                                .aspectRatio(16/9, contentMode: .fit)
-                                            Caption(title: m.title, subtitle: m.timeLeft ?? "")
-                                        }.frame(width: landscapeWidth).contentShape(Rectangle())
-                                    }.buttonStyle(.plain)
+                                        VStack(alignment: .leading, spacing: 7) {
+                                            Artwork(movie: m, wide: true).frame(width: 235, height: 132)
+                                                .overlay(alignment: .bottomLeading) {
+                                                    VStack(alignment: .leading, spacing: 8) {
+                                                        if let left = m.timeLeft {
+                                                            Label(left, systemImage: "play.fill").font(.caption.weight(.semibold))
+                                                        }
+                                                        if let fraction = m.watchedFraction { PlaybackTrack(fraction: fraction) }
+                                                    }
+                                                    .padding(12).padding(.top, 20)
+                                                    .background(LinearGradient(colors: [.clear, .black.opacity(0.85)],
+                                                                               startPoint: .top, endPoint: .bottom))
+                                                }
+                                                .clipShape(.rect(cornerRadius: 14))
+                                            Caption(title: m.episode?.series ?? m.title, subtitle: m.episode?.label ?? m.details)
+                                        }.frame(width: 235, alignment: .leading).contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel([m.title, m.episode?.label, m.timeLeft].compactMap { $0 }.joined(separator: ", "))
+                                    .accessibilityIdentifier("continue-\(m.id)")
                                 }
-                            }
-                        }.contentMargins(.horizontal, inset, for: .scrollContent)
-                            .padding(.horizontal, -inset).scrollIndicators(.hidden).padding(.bottom, 14)
+                            }.scrollTargetLayout()
+                        }.scrollIndicators(.hidden).scrollTargetBehavior(.viewAligned).scrollClipDisabled()
                     }
-                    Text("Movies & Shows").font(.title2.bold())
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(search.isEmpty ? "Movies & Shows" : "Search Results").font(.title2.bold()).tracking(-0.5)
+                        Text(results.count, format: .number).font(.headline).foregroundStyle(.secondary).monospacedDigit()
+                    }
                     Picker("Watch status", selection: $filter) {
                         ForEach(["All", "Unwatched", "Watched"], id: \.self) { Text($0) }
                     }.labelsHidden().pickerStyle(.segmented).frame(maxWidth: sizeClass == .regular ? 370 : .infinity).padding(.bottom, 4)
                     if model.isLoading && model.movies.isEmpty {
                         ProgressView()
-                    } else if titles.isEmpty && model.loadError == nil {
+                    } else if results.isEmpty && model.loadError == nil {
                         ContentUnavailableView(search.isEmpty ? "No titles here" : "No results",
                                                systemImage: "film")
                     }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 245 : 138), spacing: 14)],
                               alignment: .leading, spacing: 22) {
-                        ForEach(titles) { m in
+                        ForEach(results) { m in
                             NavigationLink(value: m.id) {
                                 VStack(alignment: .leading, spacing: 9) {
                                     Artwork(movie: m).aspectRatio(2/3, contentMode: .fit)
-                                    Caption(title: m.episode?.series ?? m.title,
-                                            subtitle: m.episode.map { filter == "All" && $0.first ? "\($0.count) episodes" : $0.label } ?? m.details)
+                                        .overlay(alignment: .bottom) {
+                                            if m.episode == nil || filter != "All" {
+                                                if let fraction = m.watchedFraction {
+                                                    PlaybackTrack(fraction: fraction).padding(10).padding(.top, 26)
+                                                        .background(LinearGradient(colors: [.clear, .black.opacity(0.82)],
+                                                                                   startPoint: .top, endPoint: .bottom))
+                                                } else if m.isWatched {
+                                                    Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette)
+                                                        .foregroundStyle(.black, .white).padding(9)
+                                                        .frame(maxWidth: .infinity, alignment: .trailing).accessibilityLabel("Watched")
+                                                }
+                                            }
+                                        }.clipShape(.rect(cornerRadius: 12))
+                                    Caption(title: m.episode?.series ?? m.title, subtitle: m.episode.map {
+                                        filter == "All" && $0.first ? "\($0.count) episodes" : $0.label
+                                    } ?? m.details)
                                 }.contentShape(Rectangle())
                             }.buttonStyle(.plain)
                         }
@@ -78,6 +114,7 @@ struct Catalog: View {
                 }.padding(.horizontal, inset).padding(.top, 12).padding(.bottom, 28)
             }
             .navigationTitle(model.server?.name ?? "MovieStream")
+            .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $search, prompt: "Movies, shows or genres")
             .refreshable { await model.refresh() }
             .toolbar {
@@ -125,26 +162,96 @@ private struct Artwork: View {
     @EnvironmentObject var model: AppModel
     let movie: Movie
     var wide = false
-    var progress: Double?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var alignment = Alignment.center
     var body: some View {
         let path = (wide ? movie.backdropURL : movie.posterURL) ?? movie.thumbURL
-        let shape = RoundedRectangle(cornerRadius: wide ? 16 : 12, style: .continuous)
-        Rectangle().fill(Color(uiColor: .secondarySystemBackground).gradient).overlay {
+        Rectangle().fill(Color(uiColor: .secondarySystemBackground).gradient).overlay(alignment: alignment) {
             AsyncImage(url: model.api?.url(path),
                        transaction: Transaction(animation: reduceMotion ? nil : .easeOut(duration: 0.22))) { phase in
                 if let image = phase.image { image.resizable().scaledToFill() }
                 else if phase.error != nil { Image(systemName: "film").font(.title).foregroundStyle(.secondary) }
             }
-        }.clipped().accessibilityHidden(true)
-        .overlay(alignment: .bottom) {
-            if let progress {
-                ProgressView(value: progress).tint(.white).padding(12).padding(.top, 20)
-                    .background(LinearGradient(colors: [.clear, .black.opacity(0.74)], startPoint: .top, endPoint: .bottom))
+        }.clipped().allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+private struct Feature: View {
+    let movies: [Movie]
+    @Binding var playing: Movie?
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var page = 0
+
+    var body: some View {
+        let index = page % movies.count
+        let movie = movies[index]
+        let wide = sizeClass == .regular
+        let group = (movie.episode?.count ?? 0) > 1 && movie.resumePosition == nil
+        let inset: CGFloat = wide ? 28 : 18
+        VStack(alignment: .leading, spacing: 10) {
+            if movies.count > 1 {
+                HStack(spacing: 0) {
+                    ForEach([-1, 1], id: \.self) { step in
+                        if step == 1 {
+                            Text("\(index + 1) / \(movies.count)").monospacedDigit().font(.caption.bold())
+                        }
+                        Button { page = (index + movies.count + step) % movies.count } label: {
+                            Image(systemName: step < 0 ? "chevron.left" : "chevron.right")
+                                .font(.subheadline.bold()).frame(width: 44, height: 44).contentShape(Rectangle())
+                        }.accessibilityLabel(step < 0 ? "Previous title" : "Next title")
+                    }
+                }
+                .buttonStyle(.plain).background(.ultraThinMaterial, in: Capsule())
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
+            Spacer(minLength: 40)
+            Text(movie.episode?.series ?? movie.title)
+                .shadow(color: .black.opacity(0.55), radius: 5)
+                .font(wide ? .system(.largeTitle, weight: .bold) : .title.bold()).tracking(-0.8)
+                .lineLimit(2).minimumScaleFactor(0.75)
+            MovieMetadata(movie: movie, series: group ? movie.episode : nil, compact: !wide).font(.subheadline.weight(.medium))
+            if let episode = movie.episode, !group { Text(episode.label).font(.subheadline) }
+            if wide, !group, let summary = movie.overview, !summary.isEmpty {
+                Text(summary).font(.body).lineLimit(2).foregroundStyle(.white.opacity(0.86))
+                    .frame(maxWidth: 450, alignment: .leading)
+            }
+            if let fraction = movie.watchedFraction, let left = movie.timeLeft {
+                HStack(spacing: 12) {
+                    PlaybackTrack(fraction: fraction).frame(maxWidth: 150)
+                    Text(left).font(.caption.weight(.medium)).monospacedDigit()
+                }
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { actions(movie, group: group) }.fixedSize()
+                VStack(alignment: .leading, spacing: 10) { actions(movie, group: group) }
+            }.controlSize(.large).padding(.top, 6)
         }
-        .clipShape(shape).overlay(shape.strokeBorder(.white.opacity(0.14), lineWidth: 0.5))
-        .allowsHitTesting(false)
+        .padding(inset).frame(maxWidth: .infinity, minHeight: wide ? 375 : 322, alignment: .bottomLeading)
+        .background {
+            Artwork(movie: movie, wide: true, alignment: wide ? .center : .trailing).id(movie.id).transition(.opacity)
+                .overlay(LinearGradient(colors: [.clear, .black.opacity(0.24), .black.opacity(0.95)],
+                                        startPoint: .top, endPoint: .bottom))
+                .overlay(LinearGradient(colors: [.black.opacity(wide ? 0.6 : 0.18), .clear],
+                                        startPoint: .leading, endPoint: .trailing))
+        }
+        .clipShape(.rect(cornerRadius: 24))
+        .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(.white.opacity(0.15)))
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.26), value: movie.id)
+    }
+
+    @ViewBuilder private func actions(_ movie: Movie, group: Bool) -> some View {
+        if movie.status == .ready && !group {
+            Button { playing = movie } label: {
+                Label(movie.resumePosition == nil ? "Play" : "Resume", systemImage: "play.fill")
+            }.buttonStyle(.borderedProminent).tint(.white).foregroundStyle(.black).buttonBorderShape(.capsule)
+        }
+        NavigationLink(value: movie.id) {
+            Label(group ? "Episodes" : "More Info", systemImage: group ? "list.bullet" : "info.circle")
+        }
+        .buttonStyle(.bordered).tint(.white).buttonBorderShape(.capsule)
+        .accessibilityLabel(group ? "Episodes of \(movie.episode?.series ?? movie.title)" : "More info about \(movie.title)")
+        .accessibilityIdentifier("featured-info")
     }
 }
 
@@ -163,11 +270,18 @@ private struct Details: View {
             if let m = model.movie(current) {
                 VStack(alignment: .leading, spacing: 14) {
                     Artwork(movie: m, wide: true).aspectRatio(16/9, contentMode: .fit)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(m.episode?.series ?? m.title).font(.largeTitle.bold())
-                        if let e = m.episode { Text(e.label).font(.headline) }
-                        Text(m.fullDetails).font(.footnote.weight(.medium)).foregroundStyle(.white.opacity(0.76))
-                    }.padding(.vertical, 4)
+                        .overlay(alignment: .bottom) {
+                            if let fraction = m.watchedFraction, let left = m.timeLeft {
+                                HStack {
+                                    PlaybackTrack(fraction: fraction)
+                                    Text(left).font(.caption.bold())
+                                }.padding(16).padding(.top, 30)
+                                    .background(LinearGradient(colors: [.clear, .black.opacity(0.86)], startPoint: .top, endPoint: .bottom))
+                            }
+                        }.clipShape(.rect(cornerRadius: 20))
+                    Text(m.episode?.series ?? m.title).font(.largeTitle.bold())
+                    if let e = m.episode { Text(e.label).font(.headline) }
+                    MovieMetadata(movie: m).font(.subheadline.weight(.medium))
                     if m.status == .preparing || m.status == .queued {
                         ProgressView(value: m.progress)
                         Text(m.preparationStatus)

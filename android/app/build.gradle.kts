@@ -6,6 +6,11 @@ plugins {
 android {
     namespace = "dev.moviestream"
     compileSdk = 36
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("direct") { dimension = "distribution" }
+        create("play") { dimension = "distribution" }
+    }
     defaultConfig {
         applicationId = "dev.moviestream"
         minSdk = 26

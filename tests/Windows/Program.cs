@@ -26,6 +26,8 @@ var movie = JsonSerializer.Deserialize<Movie>("""
    "file":"night/footage.mp4","genres":["Drama"],"watched":true,"rating":8.2,
    "episode":{"seriesID":"s","series":"Weather","season":2,"number":3,"label":"S02E03 · Rain","count":4,"first":false}}
   """, JsonSerializerOptions.Web)!;
+Check(movie.Runtime.Contains("2024") && movie.Runtime.EndsWith("1 h 50 min"), "Compact runtime");
+Check((movie with { Duration = 3600, Position = 0 }).Runtime.EndsWith("1 h"), "No empty minute component");
 Check(movie.Remaining == "1 h 14 min left" && movie.Details.Contains("Drama"), "Metadata and time remaining");
 Check(!movie.Matches("weather", "All") && movie.Matches("Rain", "All"), "Show grouping and episode search");
 Check(movie.Matches("FOOTAGE", "In Progress") && movie.Matches("drama", "All"), "File and genre search");

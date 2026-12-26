@@ -74,7 +74,7 @@ struct MacDetails: View {
     @ViewBuilder private func controls(_ api: API) -> some View {
         if let fraction = movie.watchedFraction {
             HStack(spacing: 14) {
-                ProgressView(value: fraction).tint(.white).frame(maxWidth: 250)
+                PlaybackTrack(fraction: fraction).frame(maxWidth: 270)
                 Text(movie.timeLeft ?? "").foregroundStyle(.secondary).monospacedDigit()
             }
         } else if movie.isWatched {

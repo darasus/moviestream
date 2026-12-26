@@ -17,6 +17,7 @@ targetTemplates:
       - path: AppIcon.icon
         buildPhase: resources
       - ../tvos/Movies/Model.swift
+      - ../tvos/Movies/MovieMetadata.swift
       - ../tvos/Movies/Stores.swift
       - ../tvos/Movies/PlaybackSession.swift
       - ../tvos/Movies/StreamLoader.swift

@@ -12,7 +12,10 @@ final class ClientUITests: XCTestCase {
         field.tap()
         field.typeText("127.0.0.1:18765")
         app.buttons["Connect"].tap()
-        let movie = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Horizon'")).firstMatch
+        let feature = app.buttons["featured-info"]
+        XCTAssertTrue(feature.waitForExistence(timeout: 10))
+        XCTAssertTrue(feature.label.contains("Horizon"))
+        let movie = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'continue-' AND label CONTAINS 'Horizon'")).firstMatch
         XCTAssertTrue(movie.waitForExistence(timeout: 10))
         movie.tap()
         let play = app.buttons["play-title"]
