@@ -8,7 +8,7 @@ for file in apple/Mac/*.swift; do
     if [[ "$file" != */MovieStreamApp.swift ]]; then sources+=("$file"); fi
 done
 swiftc -swift-version 5 -target "$(uname -m)-apple-macos13.0" \
-    apple/Shared/*.swift tvos/Movies/{Model,Stores,PlaybackSession,StreamLoader}.swift "${sources[@]}" \
+    apple/Shared/*.swift tvos/Movies/{Model,MovieMetadata,Stores,PlaybackSession,StreamLoader}.swift "${sources[@]}" \
     desktop/Tests/Desktop.swift -o "$work/check"
 export MOVIESTREAM_PROFILE="$work/profile"
 mkdir -p "$MOVIESTREAM_PROFILE"

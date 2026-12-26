@@ -36,4 +36,21 @@ class LibraryTest {
         assertEquals(30.0, episode(2).position, 0.001)
         assertEquals("/thumb/2", episode(2).poster)
     }
+
+    @Test fun progressNeedsAUsableDurationAndNeverOverflows() {
+        val movie = episode(1).copy(duration = 7200.0, position = 3600.0)
+        assertEquals(0.5f, movie.fraction)
+        assertEquals("1h left", movie.timeLeft)
+        assertEquals("1 min left", movie.copy(position = 7199.5).timeLeft)
+        assertNull(movie.copy(duration = 0.0).fraction)
+        assertNull(movie.copy(position = 0.0).timeLeft)
+        assertEquals(1f, movie.copy(position = 7300.0).fraction)
+        assertNull(movie.copy(position = 7300.0).timeLeft)
+    }
+
+    @Test fun inProgressFindsIndividualEpisodes() {
+        val movies = listOf(episode(1).copy(position = 0.0), episode(2))
+        assertEquals(listOf(episode(2)), movies.titles("", "In progress"))
+        assertTrue(movies.titles("missing", "In progress").isEmpty())
+    }
 }

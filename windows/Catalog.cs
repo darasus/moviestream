@@ -45,7 +45,8 @@ internal sealed partial class MovieWindow
         var body = new Grid { Padding = new Thickness(24, 0, 24, 0), MaxWidth = 1650 };
         body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         body.RowDefinitions.Add(new RowDefinition());
-        var filters = new SelectorBar { VerticalAlignment = VerticalAlignment.Center };
+        var filters = Stack(true, 5);
+        filters.VerticalAlignment = VerticalAlignment.Center;
         AutomationProperties.SetName(filters, "Watch status");
         var right = Stack(true, 10);
         var query = searchBox = new TextBox { Width = 238, PlaceholderText = "Search title, file or genre", Text = search,
@@ -102,8 +103,11 @@ internal sealed partial class MovieWindow
                     titles.OrderByDescending(m => m.Recent).Take(12), false));
             }
             var grid = Stack(false, 14);
-            grid.Children.Add(Text(search != "" ? "Search results" :
+            var heading = Stack(true, 10);
+            heading.Children.Add(Text(search != "" ? "Search results" :
                 titles.Any(m => m.Episode != null) ? "Movies & Shows" : "All Movies", 22, bold: true));
+            heading.Children.Add(Text(titles.Length.ToString(), 14, Muted));
+            grid.Children.Add(heading);
             if (titles.Length == 0) grid.Children.Add(Text("No titles match your search and watch status.", 15, Muted));
             var posters = new Grid { ColumnSpacing = 16, RowSpacing = 18 };
             int columns = 0;
@@ -134,16 +138,22 @@ internal sealed partial class MovieWindow
 
         foreach (var name in new[] { "All", "Unwatched", "In Progress", "Watched" })
         {
-            var tab = new SelectorBarItem { Text = name };
-            filters.Items.Add(tab);
-            if (filter == name) filters.SelectedItem = tab;
+            var tab = new Microsoft.UI.Xaml.Controls.Primitives.ToggleButton
+            {
+                Content = name, IsChecked = filter == name, Padding = new Thickness(12, 6, 12, 6),
+                CornerRadius = new CornerRadius(5)
+            };
+            tab.Click += (_, _) =>
+            {
+                tab.IsChecked = true;
+                if (filter == name) return;
+                filter = name;
+                foreach (var other in filters.Children.OfType<Microsoft.UI.Xaml.Controls.Primitives.ToggleButton>())
+                    if (other != tab) other.IsChecked = false;
+                Render(true);
+            };
+            filters.Children.Add(tab);
         }
-        filters.SelectionChanged += (_, _) =>
-        {
-            if (filters.SelectedItem is not { } item || filter == item.Text) return;
-            filter = item.Text;
-            Render(true);
-        };
         query.TextChanged += (_, _) => { search = query.Text.Trim(); Render(true); };
         Render(false);
         var offset = scrollOffset;
@@ -179,12 +189,19 @@ internal sealed partial class MovieWindow
         info.HorizontalAlignment = HorizontalAlignment.Left;
         info.VerticalAlignment = VerticalAlignment.Bottom;
         info.MaxWidth = 500;
-        var featured = Stack(true, 7);
-        featured.Children.Add(Icon("\uE734", 14));
-        featured.Children.Add(Text("Featured", 14, bold: true));
-        info.Children.Add(featured);
-        info.Children.Add(Line(movie.Name, 40, bold: true));
+        info.Children.Add(Eyebrow(show ? "SERIES" : movie.Position > 0 ? "CONTINUE WATCHING" : "FEATURED"));
+        info.Children.Add(Line(movie.Name, 38, bold: true));
         info.Children.Add(Line(show ? $"{movie.Episode!.Count} episodes" : movie.Details, 15, 0xD5DFEF));
+        if (!show && movie.Remaining != "")
+        {
+            var progress = Meter(movie.Position / movie.Duration);
+            progress.Width = 166;
+            progress.VerticalAlignment = VerticalAlignment.Center;
+            var resume = Stack(true, 12);
+            resume.Children.Add(progress);
+            resume.Children.Add(Text(movie.Remaining, 13, 0xE2EAF5, true));
+            info.Children.Add(resume);
+        }
         if (!show && !string.IsNullOrEmpty(movie.Overview))
         {
             var overview = Text(movie.Overview, 15, 0xE2E6EC);
@@ -263,10 +280,17 @@ internal sealed partial class MovieWindow
         if (!series && movie.Position > 0 && movie.Duration > 0)
         {
             image.Children.Add(ArtworkFade());
+
+            if (wide && movie.Remaining != "")
+                image.Children.Add(ArtworkLabel(movie.Remaining, "\uE768", VerticalAlignment.Bottom));
             var meter = Meter(movie.Position / movie.Duration);
             meter.Margin = new Thickness(12, 0, 12, 12);
             meter.VerticalAlignment = VerticalAlignment.Bottom;
             image.Children.Add(meter);
+        }
+        else if (!series && movie.Watched)
+        {
+            image.Children.Add(ArtworkLabel("Watched", "\uE73E", VerticalAlignment.Top));
         }
         card.Children.Add(image);
         var name = Line(movie.Name, wide ? 16 : 14, bold: true);
@@ -274,7 +298,7 @@ internal sealed partial class MovieWindow
         card.Children.Add(name);
         string caption = series ? $"{movie.Episode!.Count} episodes" :
             Movie.Join(movie.Episode?.Label, movie.Status != "ready" ? movie.Preparation :
-                movie.Position > 0 ? movie.Remaining : movie.Watched ? "Watched" : movie.Year > 0 ? movie.Year.ToString() : "");
+                movie.Position > 0 && !wide ? movie.Remaining : movie.Runtime);
         var metadata = Line(caption, 12, Muted);
         metadata.Margin = new Thickness(12, 0, 12, 12);
         card.Children.Add(metadata);
@@ -287,6 +311,10 @@ internal sealed partial class MovieWindow
         button.HorizontalAlignment = HorizontalAlignment.Stretch;
         button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         button.Content = card;
+        var description = Movie.Join(movie.Name, caption, wide ? movie.Remaining : null,
+            !series && movie.Watched && movie.Position <= 0 ? "Watched" : null);
+        AutomationProperties.SetName(button, description);
+        ToolTipService.SetToolTip(button, description);
         return button;
     }
 

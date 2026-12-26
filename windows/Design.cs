@@ -143,6 +143,23 @@ internal sealed partial class MovieWindow
         }
     };
 
+    private static Border ArtworkLabel(string text, string glyph, VerticalAlignment edge)
+    {
+        var row = Stack(true, 6);
+        var icon = Icon(glyph, 11);
+        icon.Foreground = Ink(0xFFFFFF);
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        row.Children.Add(icon);
+        row.Children.Add(Text(text, 12, bold: true));
+        return new Border
+        {
+            Background = new SolidColorBrush(Color.FromArgb(196, 9, 15, 24)),
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = edge,
+            Padding = new Thickness(9, 4, 9, 4), Margin = new Thickness(10, 10, 10, 20),
+            CornerRadius = new CornerRadius(5), Child = row, IsHitTestVisible = false
+        };
+    }
+
     private static Grid Meter(double fraction)
     {
         fraction = Math.Clamp(fraction, 0, 1);
