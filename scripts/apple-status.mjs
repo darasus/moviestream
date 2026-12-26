@@ -33,3 +33,16 @@ const submissions = await get('/v1/apps/6846042195/reviewSubmissions?limit=10');
 for (const {attributes: s} of submissions.data) {
   console.log('Review status', s.platform, s.state, s.submittedDate);
 }
+const builds = await get('/v1/builds?filter[app]=6846042195&include=preReleaseVersion,buildBetaDetail&sort=-uploadedDate&limit=20');
+for (const row of builds.data) {
+  function related(key) {
+    const link = row.relationships[key]?.data;
+    return builds.included.find(x => x.id === link?.id && x.type === link?.type)?.attributes;
+  }
+  const release = related('preReleaseVersion');
+  const beta = related('buildBetaDetail');
+  if (release?.version === '0.8.8') {
+    console.log('Uploaded build', release.platform, release.version, row.attributes.version,
+      row.attributes.processingState, beta?.internalBuildState, beta?.externalBuildState);
+  }
+}
