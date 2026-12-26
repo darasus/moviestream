@@ -134,12 +134,6 @@ struct Catalog: View {
             if let api = model.api {
                 PlayerView(url: api.url(movie.streamURL), movie: movie, startAt: movie.resumePosition ?? 0,
                            model: model) { playing = nil }.ignoresSafeArea()
-                    .overlay(alignment: .topTrailing) {
-                        Button { playing = nil } label: {
-                            Image(systemName: "xmark.circle.fill").font(.title)
-                                .foregroundStyle(.white, .black.opacity(0.65))
-                        }.accessibilityLabel("Close player").padding(12)
-                    }
             }
         }
     }
