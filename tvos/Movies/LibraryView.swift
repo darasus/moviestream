@@ -26,6 +26,7 @@ private struct LibraryTitle: Identifiable, Hashable {
 struct LibraryView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var featuredIndex = 0
     @State private var playing: Movie?
     private enum Destination { case search }
@@ -136,7 +137,6 @@ struct LibraryView: View {
         let index = featuredIndex % picks.count
         let title = picks[index]
         let movie = title.movie
-        let details = title.summary ?? movie.fullDetails
         return VStack(alignment: .leading, spacing: 18) {
             header
             Spacer(minLength: 0)
@@ -144,8 +144,12 @@ struct LibraryView: View {
                 .font(.system(size: 78, weight: .bold))
                 .lineLimit(2).minimumScaleFactor(0.65)
                 .frame(maxWidth: 1120, alignment: .leading)
-            if !details.isEmpty {
-                Text(details).font(.callout.weight(.medium)).lineLimit(1)
+            MovieMetadata(movie: movie, series: title.series).font(.callout.weight(.medium))
+            if title.series == nil, let left = movie.timeLeft, let fraction = movie.watchedFraction {
+                HStack(spacing: 18) {
+                    PlaybackTrack(fraction: fraction, thickness: 7).frame(width: 230)
+                    Text(left).font(.caption).monospacedDigit()
+                }
             }
             if title.series == nil, let overview = movie.overview {
                 Text(overview).font(.callout).foregroundStyle(.white.opacity(0.84))
@@ -172,6 +176,7 @@ struct LibraryView: View {
                         ForEach(picks.indices, id: \.self) { i in
                             Capsule().fill(.white.opacity(i == index ? 1 : 0.4))
                                 .frame(width: i == index ? 38 : 12, height: 12)
+                                .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: index)
                         }
                     }
                     .accessibilityLabel("Featured movie \(index + 1) of \(picks.count)")
@@ -190,6 +195,8 @@ struct LibraryView: View {
         .padding(.bottom, 28)
         .background {
             Artwork(primary: movie.backdropURL, fallback: movie.thumbURL, title: "")
+                .id(movie.id).transition(.opacity)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.32), value: movie.id)
                 .overlay {
                     LinearGradient(colors: [.black.opacity(0.88), .clear], startPoint: .leading, endPoint: .trailing)
                     LinearGradient(stops: [.init(color: .black.opacity(0.55), location: 0),
@@ -269,7 +276,7 @@ private struct EpisodeList: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 12))
                                 VStack(alignment: .leading, spacing: 8) {
                                     Text(movie.episode?.label ?? movie.title).font(.headline).lineLimit(2)
-                                    Text(movie.timeLeft ?? movie.details).font(.caption).foregroundStyle(.secondary)
+                                    Text(movie.episode?.label ?? movie.details).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                 }
                                 Spacer()
                                 Image(systemName: "chevron.right")
@@ -386,7 +393,14 @@ struct WideCard: View {
                         width: Self.width, height: Self.height, showsTitle: false)
                     .overlay(alignment: .bottom) {
                         if let fraction = movie.watchedFraction {
-                            ProgressBar(fraction: fraction).padding(14)
+                            VStack(alignment: .leading, spacing: 10) {
+                                if let left = movie.timeLeft {
+                                    Label(left, systemImage: "play.fill").font(.caption2.weight(.semibold))
+                                }
+                                PlaybackTrack(fraction: fraction, thickness: 6)
+                            }
+                            .padding(20).padding(.top, 36)
+                            .background(LinearGradient(colors: [.clear, .black.opacity(0.86)], startPoint: .top, endPoint: .bottom))
                         }
                     }
                     .overlay(alignment: .topTrailing) { StatusBadge(movie: movie) }
@@ -396,7 +410,7 @@ struct WideCard: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(movie.title).font(.callout).lineLimit(1)
-                Text(movie.timeLeft ?? movie.details).font(.caption).foregroundStyle(.secondary)
+                Text(movie.episode?.label ?? movie.details).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             .frame(width: Self.width, alignment: .leading)
         }

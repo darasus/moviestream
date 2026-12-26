@@ -6,6 +6,7 @@ import android.content.res.Configuration
 import android.net.nsd.NsdManager
 import android.os.Bundle
 import android.os.Build
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -13,9 +14,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
@@ -46,8 +50,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import coil.compose.AsyncImage
 import kotlinx.coroutines.*
@@ -274,15 +281,18 @@ private fun Catalog(api: Library, name: String, tv: Boolean, disconnect: () -> U
     val continuing = movies.filter { it.position > 0 }.sortedByDescending { it.updated }
     val titles = movies.titles(query, filter)
     val browse = query.isBlank() && filter == "All"
-    val spotlight = if (tv && browse && !searchOpen) (continuing.firstOrNull() ?: titles.firstOrNull()) else null
+    val featured = if (browse && !searchOpen)
+        (continuing.asSequence() + titles.asSequence()).distinctBy { it.id }.take(5).toList()
+    else emptyList()
     val scheme = MaterialTheme.colorScheme
+    val mainAction = remember { FocusRequester() }
     val focusSearch = remember { FocusRequester() }
     BackHandler(enabled = searchOpen || !browse) {
         query = ""
         filter = "All"
         searchOpen = false
     }
-    LazyVerticalGrid(GridCells.Adaptive(if (tv) 138.dp else 114.dp), state = grid,
+    LazyVerticalGrid(GridCells.Adaptive(if (tv) 138.dp else 128.dp), state = grid,
         modifier = Modifier.fillMaxSize().systemBarsPadding().imePadding(),
         contentPadding = PaddingValues(bottom = padding, start = padding, end = padding),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -300,7 +310,9 @@ private fun Catalog(api: Library, name: String, tv: Boolean, disconnect: () -> U
                         FilledTonalButton({
                             searchOpen = !searchOpen
                             if (!searchOpen) query = ""
-                        }, Modifier.highlight()) {
+                        }, Modifier.focusProperties {
+                            if (featured.isNotEmpty()) down = mainAction
+                        }.highlight()) {
                             Icon(if (searchOpen) Icons.Default.Close else Icons.Default.Search, null)
                             Spacer(Modifier.width(8.dp))
                             Text(if (searchOpen) "Close search" else "Search")
@@ -330,35 +342,11 @@ private fun Catalog(api: Library, name: String, tv: Boolean, disconnect: () -> U
                 }
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                 error?.let { Text(it, color = scheme.error) }
-                if (spotlight != null) {
-                    Box(Modifier.fillMaxWidth().height(223.dp).clip(RoundedCornerShape(18.dp))) {
-                        AsyncImage(api.base + spotlight.backdrop, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
-                        Box(Modifier.matchParentSize().background(Brush.horizontalGradient(listOf(ink, ink.copy(alpha=.65f), Color.Transparent))))
-                        Column(Modifier.align(Alignment.BottomStart).padding(24.dp).fillMaxWidth(.65f),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(spotlight.name, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(spotlight.subtitle, maxLines = 1, color = scheme.onSurfaceVariant)
-                            if (spotlight.overview.isNotBlank()) Text(spotlight.overview,
-                                style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                if (spotlight.ready) Button({ play(spotlight) }, Modifier.highlight()) {
-                                    Icon(Icons.Default.PlayArrow, null)
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(if (spotlight.position > 0) "Resume" else "Play")
-                                }
-                                FilledTonalButton({ selected = spotlight.id }, Modifier.highlight()) {
-                                    Icon(Icons.Default.Info, null)
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("More info")
-                                }
-                            }
-                        }
-                    }
+                if (featured.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    Spotlight(featured, api, tv, mainAction, ::play) { selected = it.id }
                 }
-                if (!tv || searchOpen || !browse) {
-                    WatchFilters(filter) { filter = it }
-                }
+                if (!browse || searchOpen) WatchFilters(filter) { filter = it }
             }
         }
         if (continuing.isNotEmpty() && browse && !searchOpen) {
@@ -378,13 +366,20 @@ private fun Catalog(api: Library, name: String, tv: Boolean, disconnect: () -> U
             }
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                SectionTitle(when {
-                    titles.isEmpty() && !loading -> "No titles found"
-                    query.isNotBlank() -> "Search results"
-                    else -> "Movies & shows"
-                })
-                if (tv && browse && !searchOpen) WatchFilters(filter) { filter = it }
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                    SectionTitle(when {
+                        titles.isEmpty() && !loading -> "No titles found"
+                        query.isNotBlank() -> "Search results"
+                        else -> "Movies & shows"
+                    })
+                    if (tv && browse && !searchOpen) WatchFilters(filter) { filter = it }
+                }
+                if (!tv && browse && !searchOpen) WatchFilters(filter) { filter = it }
+                if (titles.isEmpty() && !loading && error == null) {
+                    Text(if (movies.isEmpty()) "Add videos to the shared folder, then refresh your library."
+                        else "Try another title or watch status.", color = scheme.onSurfaceVariant)
+                }
             }
         }
         items(titles, key = { it.id }) { m ->
@@ -396,11 +391,82 @@ private fun Catalog(api: Library, name: String, tv: Boolean, disconnect: () -> U
 }
 
 @Composable
+private fun Spotlight(movies: List<Movie>, api: Library, tv: Boolean, mainAction: FocusRequester,
+                      play: (Movie) -> Unit, details: (Movie) -> Unit) {
+    var page by rememberSaveable { mutableIntStateOf(0) }
+    val index = page.coerceIn(movies.indices)
+    val movie = movies[index]
+    val wide = tv || LocalWindowInfo.current.containerSize.width >= with(LocalDensity.current) { 650.dp.roundToPx() }
+    val shape = RoundedCornerShape(if (tv) 18.dp else 26.dp)
+    Box(Modifier.fillMaxWidth().clip(shape).background(ink).border(1.dp, Color.White.copy(alpha = .12f), shape)) {
+        Crossfade(movie.backdrop, Modifier.matchParentSize(), label = "Featured artwork") { path ->
+            AsyncImage(api.base + path, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+                alignment = if (wide) Alignment.Center else Alignment.CenterEnd)
+        }
+        if (wide) Box(Modifier.matchParentSize().background(Brush.horizontalGradient(
+            0f to ink.copy(alpha = .96f), .46f to ink.copy(alpha = .74f), .82f to Color.Transparent)))
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+            0f to Color.Transparent, .32f to ink.copy(alpha = if (wide) 0f else .24f), 1f to ink.copy(alpha = .96f))))
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth(if (wide) .68f else 1f)
+            .heightIn(min = if (tv) 234.dp else if (wide) 304.dp else 270.dp)
+            .padding(horizontal = if (wide) 26.dp else 18.dp, vertical = if (wide) 20.dp else 16.dp)
+            .padding(top = if (wide) 0.dp else 46.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.Bottom)) {
+            Text(movie.timeLeft ?: movie.label.ifBlank { if (movie.watched) "Watched" else "Featured" },
+                color = Color.White, style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.background(Color.Black.copy(alpha = .46f), CircleShape).padding(horizontal = 10.dp, vertical = 4.dp))
+            Text(movie.name, color = Color.White, fontWeight = FontWeight.Bold, letterSpacing = (-.8).sp,
+                style = if (wide) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineMedium,
+                maxLines = if (tv) 1 else 2, overflow = TextOverflow.Ellipsis)
+            if (movie.subtitle.isNotBlank()) Text(movie.subtitle, color = Color.White.copy(alpha = .9f),
+                style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (wide && movie.overview.isNotBlank()) Text(movie.overview, color = Color.White.copy(alpha = .8f),
+                style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
+                if (movie.ready) Button({ play(movie) }, Modifier.focusRequester(mainAction).highlight(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = ink)) {
+                    Icon(Icons.Default.PlayArrow, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (movie.position > 0) "Resume" else "Play")
+                }
+                FilledTonalButton({ details(movie) },
+                    (if (movie.ready) Modifier else Modifier.focusRequester(mainAction)).highlight(),
+                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color.White.copy(alpha = .18f), contentColor = Color.White)) {
+                    Icon(Icons.Default.Info, null, Modifier.size(19.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("More info")
+                }
+            }
+        }
+        if (movies.size > 1) {
+            Row(Modifier.align(if (wide) Alignment.BottomEnd else Alignment.TopEnd)
+                .padding(if (wide) 20.dp else 10.dp).background(Color.Black.copy(alpha = .52f), CircleShape),
+                verticalAlignment = Alignment.CenterVertically) {
+                IconButton({ page = (index + movies.size - 1) % movies.size }, Modifier.highlight()) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous title", tint = Color.White)
+                }
+                Text("${index + 1} / ${movies.size}", style = MaterialTheme.typography.labelMedium, color = Color.White)
+                IconButton({ page = (index + 1) % movies.size }, Modifier.highlight()) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next title", tint = Color.White)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WatchTrack(fraction: Float, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = .35f))) {
+        Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(Color.White, CircleShape))
+    }
+}
+
+@Composable
 private fun WatchFilters(filter: String, onChange: (String) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("All", "Unwatched", "Watched").forEach { option ->
-            FilterChip(filter == option, { onChange(option) }, { Text(option) }, Modifier.highlight(MaterialTheme.shapes.small),
+        listOf("All", "In progress", "Unwatched", "Watched").forEach { option ->
+            FilterChip(filter == option, { onChange(option) }, { Text(option) }, Modifier.highlight(CircleShape), shape = CircleShape,
                 leadingIcon = if (filter != option) null else {{
                     Icon(Icons.Default.Check, null, Modifier.size(FilterChipDefaults.IconSize))
                 }})
@@ -434,18 +500,17 @@ private fun Poster(m: Movie, api: Library, wide: Boolean, tv: Boolean, modifier:
             AsyncImage(api.base + (if (wide) m.backdrop else m.poster), null,
                 Modifier.fillMaxWidth().aspectRatio(if (wide) 1.78f else 0.67f),
                 contentScale = ContentScale.Crop)
-            if (wide && m.duration > 0) {
-                val remaining = ((m.duration - m.position) / 60).toInt().coerceAtLeast(1)
-                val label = if (remaining >= 60) "${remaining / 60}h ${remaining % 60}m left" else "$remaining min left"
+            if (wide && m.timeLeft != null) {
                 Row(Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha=.86f))))
-                    .padding(start = 10.dp, top = 18.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .86f))))
+                    .padding(start = 10.dp, top = 18.dp, bottom = 15.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(19.dp))
-                    Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium)
+                    Text(m.timeLeft.orEmpty(), color = Color.White, style = MaterialTheme.typography.labelMedium)
                 }
-                Box(Modifier.fillMaxWidth().height(4.dp).align(Alignment.BottomStart).background(Color.White.copy(alpha=.34f))) {
-                    Box(Modifier.fillMaxWidth((m.position / m.duration).toFloat().coerceIn(0f,1f)).fillMaxHeight().background(colors.primary))
-                }
+            }
+            val fraction = m.fraction
+            if (fraction != null && (wide || m.seriesId.isBlank())) {
+                WatchTrack(fraction, Modifier.align(Alignment.BottomCenter).padding(horizontal = 10.dp, vertical = 6.dp))
             } else if (m.watched) {
                 Icon(Icons.Default.Check, "Watched", Modifier.align(Alignment.TopEnd).padding(8.dp)
                     .background(colors.primary, CircleShape).padding(4.dp).size(16.dp), tint = colors.onPrimary)
@@ -512,7 +577,13 @@ private fun Details(m: Movie, api: Library, movies: List<Movie>, inset: Dp, tv: 
                 Column(Modifier.align(Alignment.BottomStart).padding(if (tv) 24.dp else 18.dp)) {
                     Text(m.name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold,
                         color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(m.subtitle, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha=.88f))
+                    Text(m.subtitle, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = .88f))
+                    m.timeLeft?.let { left ->
+                        Row(Modifier.padding(top = 10.dp).widthIn(max = 350.dp), verticalAlignment = Alignment.CenterVertically) {
+                            WatchTrack(m.fraction ?: 0f, Modifier.weight(1f))
+                            Text(left, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.labelMedium, color = Color.White)
+                        }
+                    }
                 }
             }
         }
@@ -553,12 +624,16 @@ private fun Details(m: Movie, api: Library, movies: List<Movie>, inset: Dp, tv: 
             if (m.status in listOf("preparing", "queued")) Text("${m.status} · ${(m.progress * 100).toInt()}%")
             (error ?: m.error).takeIf { it.isNotBlank() }?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
+        if (m.overview.isNotBlank()) item {
+            Text(m.overview, Modifier.widthIn(max = 640.dp), style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if (m.seriesId.isNotEmpty()) {
+            item { SectionTitle("Episodes") }
             items(movies.filter { it.seriesId == m.seriesId }.sortedBy { it.label }) { episode ->
                 OutlinedButton({ select(episode.id) }, Modifier.fillMaxWidth().highlight(),
                     enabled = episode.id != m.id) { Text(episode.label + if (episode.watched) " ✓" else "") }
             }
         }
-        if (m.overview.isNotEmpty()) item { Text(m.overview, style = MaterialTheme.typography.bodyLarge) }
     }
 }

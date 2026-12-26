@@ -34,9 +34,8 @@ struct MovieDetailView: View {
                 Text(movie.title)
                     .font(.system(size: 82, weight: .bold))
                     .lineLimit(2).minimumScaleFactor(0.6)
-                Text(movie.fullDetails)
+                MovieMetadata(movie: movie)
                     .font(.callout.weight(.medium))
-                    .foregroundStyle(.white.opacity(0.75))
                 if let tagline = movie.tagline, !tagline.isEmpty {
                     Text(tagline).font(.headline).italic()
                 }

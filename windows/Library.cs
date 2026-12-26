@@ -14,8 +14,9 @@ internal sealed record Movie(string Id, string Title, int Year, string Status, s
 {
     public string Name => Episode?.Series ?? Title;
     public long Recent => Episode?.LatestAdded ?? Added;
-    public string Details => Join(Year > 0 ? Year.ToString() : null, Time(Duration),
-        Genres == null ? null : string.Join(", ", Genres), Rating > 0 ? $"★ {Rating:0.0}" : null);
+    public string Runtime => Join(Year > 0 ? Year.ToString() : null, Time(Duration));
+    public string Details => Join(Runtime, Genres == null ? null : string.Join(", ", Genres),
+        Rating > 0 ? $"★ {Rating:0.0}" : null);
     public string Remaining => Position > 0 && Duration > Position ? $"{Time(Duration - Position)} left" : "";
     public string Preparation => Status switch
     {
@@ -34,6 +35,7 @@ internal sealed record Movie(string Id, string Title, int Year, string Status, s
         if (seconds <= 0) return "";
         if (seconds < 60) return $"{Math.Ceiling(seconds)} sec";
         var minutes = (int)Math.Round(seconds / 60);
+        if (minutes % 60 == 0) return $"{minutes / 60} h";
         return minutes >= 60 ? $"{minutes / 60} h {minutes % 60} min" : $"{minutes} min";
     }
 

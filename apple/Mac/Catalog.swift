@@ -126,10 +126,12 @@ struct MacCatalog: View {
                                  wide: false, open: open)
                         }
                         VStack(alignment: .leading, spacing: 14) {
-                            HStack {
+                            HStack(alignment: .firstTextBaseline, spacing: 10) {
                                 Text(!query.isEmpty ? "Search Results" : filter != .all ? filter.rawValue :
                                      titles.contains { $0.series != nil } ? "Movies & Shows" : "All Movies")
                                     .font(.system(size: 23, weight: .bold)).tracking(-0.5)
+                                Text(titles.count, format: .number).font(.title3.weight(.medium))
+                                    .monospacedDigit().foregroundStyle(.secondary)
                                 if !browsing {
                                     Spacer()
                                     Button("Clear Filters") { query = ""; filter = .all }.movieAction()
@@ -199,8 +201,14 @@ struct MacCatalog: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(item.name).font(.system(size: min(65, size.width * 0.046), weight: .bold))
                         .tracking(-1.6).lineLimit(height < 380 ? 1 : 2).minimumScaleFactor(0.65)
-                    Text(item.series == nil ? movie.fullDetails : item.subtitle).font(.headline).lineLimit(1)
-                    if let overview = movie.overview, !overview.isEmpty, item.series == nil, height > 335 {
+                    MovieMetadata(movie: movie, series: item.series).font(.system(size: 15, weight: .medium))
+                    if item.series == nil, let left = movie.timeLeft, let fraction = movie.watchedFraction, height > 370 {
+                        HStack(spacing: 12) {
+                            PlaybackTrack(fraction: fraction).frame(width: 142)
+                            Text(left).font(.system(size: 13, weight: .medium)).monospacedDigit()
+                        }
+                    }
+                    if let overview = movie.overview, !overview.isEmpty, item.series == nil, height > 402 {
                         Text(overview).font(.system(size: 15)).lineSpacing(2).lineLimit(2)
                             .foregroundStyle(.white.opacity(0.82)).frame(maxWidth: 510, alignment: .leading)
                     }
@@ -224,8 +232,8 @@ struct MacCatalog: View {
                                 Button { feature = i } label: {
                                     Capsule().fill(.white.opacity(index == i ? 1 : 0.42))
                                         .frame(width: index == i ? 22 : 6, height: 6)
-                                        .frame(height: 24).contentShape(Rectangle())
-                                }.buttonStyle(.plain).accessibilityLabel("Show " + picks[i].name)
+                                        .frame(minWidth: 13, minHeight: 28).contentShape(Rectangle())
+                                }.buttonStyle(.plain).help(picks[i].name).accessibilityLabel("Show " + picks[i].name)
                             }
                         }.padding(.trailing, 5)
                         ForEach([-1, 1], id: \.self) { delta in
@@ -310,29 +318,68 @@ private struct MovieCard: View {
     let item: LibraryTitle
     let wide: Bool
     let action: () -> Void
+    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var host: LibraryHost
     @State private var hovering = false
     @Environment(\.accessibilityReduceMotion) var reduceMotion
 
     var body: some View {
+        let movie = item.movie
+        let quickPlay = item.series == nil && movie.status == .ready
+        let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
         Button(action: action) {
             VStack(alignment: .leading, spacing: 6) {
                 MacArtwork(movie: item.movie, wide: wide)
                     .aspectRatio(wide ? 16/9 : 2/3, contentMode: .fit)
-                    .overlay(alignment: .bottom) {
-                        if item.series == nil, let fraction = item.movie.watchedFraction {
-                            GeometryReader { track in
-                                Capsule().fill(.white.opacity(0.34))
-                                Capsule().fill(.white).frame(width: track.size.width * min(1, max(0, fraction)))
-                            }.frame(height: 4).padding(.horizontal, 13).padding(.bottom, 11)
-                                .padding(.top, 26).background(LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: .top, endPoint: .bottom))
+                    .scaleEffect(hovering && !reduceMotion ? 1.045 : 1)
+                    .overlay(alignment: .bottomLeading) {
+                        if item.series == nil, let fraction = movie.watchedFraction {
+                            VStack(alignment: .leading, spacing: 8) {
+                                if wide, let left = movie.timeLeft {
+                                    Label(left, systemImage: "play.fill").font(.system(size: 13, weight: .semibold))
+                                        .monospacedDigit()
+                                }
+                                PlaybackTrack(fraction: fraction)
+                            }
+                            .padding(13).padding(.top, 30)
+                            .background(LinearGradient(colors: [.clear, .black.opacity(0.82)],
+                                                       startPoint: .top, endPoint: .bottom))
                         }
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(hovering ? 0.85 : 0.11), lineWidth: hovering ? 2 : 1))
+                    .overlay(alignment: .topTrailing) {
+                        if item.series == nil, movie.isWatched && movie.resumePosition == nil {
+                            Image(systemName: "checkmark.circle.fill").font(.title2)
+                                .symbolRenderingMode(.palette).foregroundStyle(.black, .white)
+                                .shadow(radius: 3).padding(10).accessibilityLabel("Watched")
+                        }
+                    }
+                    .clipShape(shape)
+                    .overlay(shape.strokeBorder(.white.opacity(hovering ? 0.72 : 0.14), lineWidth: hovering ? 1.5 : 1))
                 Text(item.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-                Text(item.subtitle).foregroundStyle(.secondary).lineLimit(1)
+                Text(wide ? (movie.episode?.label ?? movie.details) : item.subtitle)
+                    .foregroundStyle(.secondary).lineLimit(1)
             }.contentShape(Rectangle())
-        }.buttonStyle(.plain).onHover { hovering = $0 }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hovering)
+        }.buttonStyle(.plain)
+        .overlay(alignment: .topLeading) {
+            if hovering, quickPlay, let api = model.api {
+                Button { host.player.play(movie, api: api) } label: {
+                    Image(systemName: "play.fill").frame(width: 20, height: 24)
+                }
+                .movieAction(primary: true).padding(10)
+                .help((movie.resumePosition == nil ? "Play " : "Resume ") + item.name)
+                .transition(.opacity)
+            }
+        }
+        .contextMenu {
+            if quickPlay, let api = model.api {
+                Button(movie.resumePosition == nil ? "Play" : "Resume") { host.player.play(movie, api: api) }
+                if movie.resumePosition != nil {
+                    Button("Start Over") { host.player.play(movie, api: api, restart: true) }
+                }
+            }
+            Button(item.series == nil ? "More Info" : "Episodes", action: action)
+        }
+        .onHover { hovering = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: hovering)
     }
 }

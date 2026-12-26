@@ -23,6 +23,17 @@ data class Movie(
     val position: Double, val duration: Double, val watched: Boolean, val updated: Long,
     val progress: Double, val error: String
 ) {
+    val fraction: Float? get() = if (position > 0 && duration > 0)
+        (position / duration).toFloat().coerceIn(0f, 1f) else null
+    val timeLeft: String? get() {
+        if (position <= 0 || duration <= position) return null
+        val minutes = kotlin.math.ceil((duration - position) / 60).toInt()
+        return when {
+            minutes < 60 -> "$minutes min left"
+            minutes % 60 == 0 -> "${minutes / 60}h left"
+            else -> "${minutes / 60}h ${minutes % 60}m left"
+        }
+    }
     val name get() = series.ifBlank { title }
     val ready get() = status == "ready"
     val subtitle get() = listOf(label, details).filter(String::isNotEmpty).joinToString(" · ")
@@ -52,7 +63,12 @@ data class Movie(
 
 fun List<Movie>.titles(query: String, filter: String): List<Movie> = filter { m ->
     val match = query.isBlank() || listOf(m.name, m.title, m.details, m.label).any { it.contains(query, true) }
-    val visible = filter == "All" || m.watched == (filter == "Watched")
+    val visible = when (filter) {
+        "In progress" -> m.position > 0
+        "Watched" -> m.watched
+        "Unwatched" -> !m.watched
+        else -> true
+    }
     match && visible && (m.first || filter != "All" || (query.isNotBlank() && !m.name.contains(query, true)))
 }
 

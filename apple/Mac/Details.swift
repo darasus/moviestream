@@ -16,16 +16,16 @@ struct MacDetails: View {
                     .overlay(LinearGradient(colors: [.clear, .black.opacity(0.9)], startPoint: .top, endPoint: .bottom))
                     .overlay(alignment: .bottomLeading) {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(movie.title).font(.system(size: 36, weight: .bold, design: .rounded)).lineLimit(2)
-                            Text(movie.fullDetails).font(.headline)
+                            Text(movie.title).font(.system(size: 40, weight: .bold)).lineLimit(2)
+                            MovieMetadata(movie: movie).font(.headline)
                         }.padding(24)
                     }.overlay(alignment: .topLeading) {
                         Button(action: back) { Label("Back", systemImage: "chevron.left") }
                             .movieAction().keyboardShortcut(.cancelAction).padding(.leading, 24).padding(.top, 72)
                     }.padding(.horizontal, -28)
+                if let api = model.api { controls(api) }
                 if let tagline = movie.tagline, !tagline.isEmpty { Text(tagline).font(.title3.italic()) }
                 if let overview = movie.overview { Text(overview).font(.body).lineSpacing(3) }
-                if let api = model.api { controls(api) }
                 Divider()
                 if let file = movie.file {
                     Label(file, systemImage: "film").textSelection(.enabled).font(.headline)
@@ -61,8 +61,10 @@ struct MacDetails: View {
 
     @ViewBuilder private func controls(_ api: API) -> some View {
         if let fraction = movie.watchedFraction {
-            ProgressView(value: fraction).tint(.white)
-            Text(movie.timeLeft ?? "").foregroundStyle(.secondary)
+            HStack(spacing: 14) {
+                PlaybackTrack(fraction: fraction).frame(maxWidth: 270)
+                Text(movie.timeLeft ?? "").foregroundStyle(.secondary).monospacedDigit()
+            }
         } else if movie.isWatched {
             Label("Watched", systemImage: "checkmark.circle.fill").foregroundStyle(.mint)
         }
