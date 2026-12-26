@@ -9,16 +9,12 @@ struct Catalog: View {
     private var landscapeWidth: CGFloat { sizeClass == .regular ? 320 : 252 }
     @State private var search = ""
     @State private var playing: Movie?
-    @State private var filter = "All"
+    @State private var filter = WatchFilter.all
 
-    private var titles: [Movie] {
+    private var matchingMovies: [Movie] {
         model.movies.filter { m in
-            let matches = search.isEmpty || ([m.title, m.episode?.series ?? ""] + (m.genres ?? []))
+            search.isEmpty || ([m.title, m.episode?.series ?? ""] + (m.genres ?? []))
                 .contains { $0.localizedStandardContains(search) }
-            guard matches, filter == "All" || (filter == "Watched") == m.isWatched else { return false }
-            guard let e = m.episode, e.count > 1, filter == "All",
-                  search.isEmpty || e.series.localizedStandardContains(search) else { return true }
-            return e.first
         }.sorted { ($0.episode?.latestAdded ?? $0.added) > ($1.episode?.latestAdded ?? $1.added) }
     }
 
@@ -32,13 +28,17 @@ struct Catalog: View {
                     }
                     let continuing = model.movies.filter { $0.resumePosition != nil }
                         .sorted { ($0.watchedAt ?? 0) > ($1.watchedAt ?? 0) }
-                    let results = titles
-                    let browsing = search.isEmpty && filter == "All"
-                    if browsing, !results.isEmpty {
-                        Feature(movies: Array((continuing.prefix(1) + results.filter { $0.id != continuing.first?.id }).prefix(5)),
+                    let matches = matchingMovies
+                    let titles = matches.filter { movie in
+                        guard let episode = movie.episode, episode.count > 1,
+                              search.isEmpty || episode.series.localizedStandardContains(search) else { return true }
+                        return episode.first
+                    }
+                    if search.isEmpty, !titles.isEmpty {
+                        Feature(movies: Array((continuing.prefix(1) + titles.filter { $0.id != continuing.first?.id }).prefix(5)),
                                 playing: $playing)
                     }
-                    if !continuing.isEmpty && browsing {
+                    if search.isEmpty, !continuing.isEmpty {
                         Text("Continue Watching").font(.title2.bold()).tracking(-0.5)
                         ScrollView(.horizontal) {
                             LazyHStack(alignment: .top, spacing: 14) {
@@ -68,13 +68,14 @@ struct Catalog: View {
                             }.scrollTargetLayout()
                         }.scrollIndicators(.hidden).scrollTargetBehavior(.viewAligned).scrollClipDisabled()
                     }
+                    let results = filter == .all ? titles : matches.filter { $0.isWatched == (filter == .watched) }
                     HStack(alignment: .firstTextBaseline) {
                         Text(search.isEmpty ? "Movies & Shows" : "Search Results").font(.title2.bold()).tracking(-0.5)
                         Text(results.count, format: .number).font(.headline).foregroundStyle(.secondary).monospacedDigit()
+                            .accessibilityIdentifier("catalog-count")
                     }
-                    Picker("Watch status", selection: $filter) {
-                        ForEach(["All", "Unwatched", "Watched"], id: \.self) { Text($0) }
-                    }.labelsHidden().pickerStyle(.segmented).frame(maxWidth: sizeClass == .regular ? 370 : .infinity).padding(.bottom, 4)
+                    WatchTabs(selection: $filter)
+                        .frame(maxWidth: sizeClass == .regular ? 370 : .infinity).padding(.bottom, 4)
                     if model.isLoading && model.movies.isEmpty {
                         ProgressView()
                     } else if results.isEmpty && model.loadError == nil {
@@ -88,7 +89,7 @@ struct Catalog: View {
                                 VStack(alignment: .leading, spacing: 9) {
                                     Artwork(movie: m).aspectRatio(2/3, contentMode: .fit)
                                         .overlay(alignment: .bottom) {
-                                            if m.episode == nil || filter != "All" {
+                                            if m.episode == nil || filter != .all {
                                                 if let fraction = m.watchedFraction {
                                                     PlaybackTrack(fraction: fraction).padding(10).padding(.top, 26)
                                                         .background(LinearGradient(colors: [.clear, .black.opacity(0.82)],
@@ -101,7 +102,7 @@ struct Catalog: View {
                                             }
                                         }.clipShape(.rect(cornerRadius: 12))
                                     Caption(title: m.episode?.series ?? m.title, subtitle: m.episode.map {
-                                        filter == "All" && $0.first ? "\($0.count) episodes" : $0.label
+                                        filter == .all && $0.first ? "\($0.count) episodes" : $0.label
                                     } ?? m.details)
                                 }.contentShape(Rectangle())
                             }.buttonStyle(.plain)
@@ -136,6 +137,52 @@ struct Catalog: View {
                            model: model) { playing = nil }.ignoresSafeArea()
             }
         }
+    }
+}
+
+private enum WatchFilter: String, CaseIterable {
+    case all = "All", unwatched = "Unwatched", watched = "Watched"
+}
+
+private struct WatchTabs: View {
+    @Binding var selection: WatchFilter
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Namespace private var indicator
+
+    var body: some View {
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        layout {
+            ForEach(WatchFilter.allCases, id: \.self) { tab in
+                let selected = selection == tab
+                Button {
+                    selection = tab
+                } label: {
+                    Text(tab.rawValue)
+                        .font(.headline)
+                        .foregroundStyle(selected ? .primary : .secondary)
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                        .padding(.horizontal, 6).padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .matchedGeometryEffect(id: tab, in: indicator)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .buttonStyle(.plain)
+        .background {
+            Capsule().fill(Color(white: 0.30))
+                .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 0.75))
+                .shadow(color: .black.opacity(0.45), radius: 1, y: 1)
+                .matchedGeometryEffect(id: selection, in: indicator, isSource: false)
+        }
+        .padding(3)
+        .background(Color(white: 0.18), in: .rect(cornerRadius: stacked ? 26 : 100))
+        .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: selection)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Watch status")
     }
 }
 
