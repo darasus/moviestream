@@ -57,3 +57,7 @@ for(const v of versions.data) {
     }
   }
 }
+for(const row of (await get('/v1/apps/6846042195/buildUploads?filter[cfBundleShortVersionString]=0.8.8')).data) {
+  const {platform,cfBundleVersion,state} = row.attributes;
+  console.log('Check result',platform,cfBundleVersion,state.state,state.errors?.map(e=>e.code));
+}
