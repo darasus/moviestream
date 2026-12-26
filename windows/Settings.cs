@@ -17,7 +17,9 @@ internal sealed partial class MovieWindow
 
     private static Border Section(UIElement child) => new()
     {
-        Background = Ink(Card), Padding = new Thickness(20), CornerRadius = new CornerRadius(12), Child = child
+        Background = ThemeBrush("CardBackgroundFillColorDefaultBrush", Card),
+        BorderBrush = ThemeBrush("CardStrokeColorDefaultBrush", 0x424242),
+        BorderThickness = new Thickness(1), Padding = new Thickness(18), CornerRadius = new CornerRadius(8), Child = child
     };
 
     private static void Copy(string value)

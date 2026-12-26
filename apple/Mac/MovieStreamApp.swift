@@ -21,7 +21,7 @@ final class MovieStreamApp: NSObject, NSApplicationDelegate, NSWindowDelegate, N
         NSApp.appearance = NSAppearance(named: .darkAqua)
         URLCache.shared = URLCache(memoryCapacity: 64 << 20, diskCapacity: 256 << 20)
         let root = MacRoot().environmentObject(host).environmentObject(host.model)
-            .environmentObject(host.updater).preferredColorScheme(.dark).tint(.cyan)
+            .environmentObject(host.updater).preferredColorScheme(.dark)
         window = NSWindow(contentViewController: NSHostingController(rootView: root))
         window.title = "MovieStream"
         window.titleVisibility = .hidden

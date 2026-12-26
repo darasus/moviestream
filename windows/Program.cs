@@ -27,7 +27,16 @@ public sealed partial class Program : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        window = new MovieWindow();
-        window.Activate();
+        try
+        {
+            window = new MovieWindow();
+            window.Activate();
+        }
+        catch (Exception error)
+        {
+            // Preserve the managed exception for the packaged launch test before WinUI exits.
+            Console.Error.WriteLine(error);
+            throw;
+        }
     }
 }

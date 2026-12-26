@@ -33,6 +33,11 @@ internal sealed partial class MovieWindow : Window
     public MovieWindow()
     {
         Title = "MovieStream";
+        if (Microsoft.UI.Composition.SystemBackdrops.MicaController.IsSupported())
+        {
+            SystemBackdrop = new MicaBackdrop();
+            frame.Background = null;
+        }
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "MovieStream.ico"));
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1160, 840));
         if (AppWindow.Presenter is OverlappedPresenter presenter)
@@ -46,18 +51,25 @@ internal sealed partial class MovieWindow : Window
         AppWindow.TitleBar.ButtonForegroundColor = Colors.White;
         var title = Stack(true, 12);
         title.VerticalAlignment = VerticalAlignment.Center;
-        var mark = Icon("\uE768", 18);
-        mark.Foreground = Ink(Accent);
+        var mark = new Image
+        {
+            Width = 21, Height = 21,
+            Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage { UriSource = new Uri(Path.Combine(AppContext.BaseDirectory, "mark.png")) }
+        };
         title.Children.Add(mark);
-        title.Children.Add(Text("MovieStream", 17, bold: true));
+        title.Children.Add(Text("MovieStream", 13, bold: true));
         title.Children.Add(location);
         var drag = new Grid { Background = new SolidColorBrush(Colors.Transparent) };
         drag.Children.Add(title);
         commands.VerticalAlignment = VerticalAlignment.Center;
         var header = Row(drag, commands);
-        header.Height = 58;
-        header.Background = Ink(0x121924);
-        void Insets() => header.Padding = new Thickness(30, 0,
+        header.Height = 48;
+        page.Background = ThemeBrush("LayerFillColorDefaultBrush", 0x272727);
+        page.BorderBrush = ThemeBrush("CardStrokeColorDefaultBrush", 0x424242);
+        page.BorderThickness = new Thickness(1, 1, 1, 0);
+        page.CornerRadius = new CornerRadius(8, 8, 0, 0);
+        page.Margin = new Thickness(8, 0, 8, 0);
+        void Insets() => header.Padding = new Thickness(18, 0,
             Math.Max(150, AppWindow.TitleBar.RightInset / (frame.XamlRoot?.RasterizationScale ?? 1) + 18), 0);
         Insets();
         frame.SizeChanged += (_, _) => Insets();
@@ -164,9 +176,18 @@ internal sealed partial class MovieWindow : Window
     private void Header()
     {
         commands.Children.Clear();
-        location.Text = host.Running ? " /  " + Path.GetFileName(host.Folder) : library?.Base.Authority ?? "";
+        location.Text = host.Running ? "  —  " + Path.GetFileName(host.Folder) : library?.Base.Authority ?? "";
         location.MaxWidth = 215;
-        if (host.Running) commands.Children.Add(Text("●  Sharing", 13, 0x75E1BC));
+        if (host.Running)
+        {
+            var sharing = Stack(true, 7);
+            sharing.VerticalAlignment = VerticalAlignment.Center;
+            var live = Icon("\uEC05", 14);
+            live.Foreground = ThemeBrush("SystemFillColorSuccessBrush", 0x6CCB5F);
+            sharing.Children.Add(live);
+            sharing.Children.Add(Text("Sharing", 12));
+            commands.Children.Add(sharing);
+        }
         if (playing == null && !busy)
         {
             if (pending != null) commands.Children.Add(ActionButton("Restart to update", Restart));

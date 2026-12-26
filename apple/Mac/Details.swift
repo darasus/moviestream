@@ -12,15 +12,17 @@ struct MacDetails: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Button("‹ Back", action: back).keyboardShortcut(.cancelAction)
-                MacArtwork(movie: movie, wide: true).frame(height: 270)
+                MacArtwork(movie: movie, wide: true).frame(height: 344)
                     .overlay(LinearGradient(colors: [.clear, .black.opacity(0.9)], startPoint: .top, endPoint: .bottom))
                     .overlay(alignment: .bottomLeading) {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(movie.title).font(.system(size: 36, weight: .bold, design: .rounded)).lineLimit(2)
                             Text(movie.fullDetails).font(.headline)
                         }.padding(24)
-                    }.cornerRadius(18)
+                    }.overlay(alignment: .topLeading) {
+                        Button(action: back) { Label("Back", systemImage: "chevron.left") }
+                            .movieAction().keyboardShortcut(.cancelAction).padding(.leading, 24).padding(.top, 72)
+                    }.padding(.horizontal, -28)
                 if let tagline = movie.tagline, !tagline.isEmpty { Text(tagline).font(.title3.italic()) }
                 if let overview = movie.overview { Text(overview).font(.body).lineSpacing(3) }
                 if let api = model.api { controls(api) }
@@ -41,7 +43,7 @@ struct MacDetails: View {
                         }.disabled(working)
                     }
                 }
-            }.frame(maxWidth: 1050, alignment: .leading).padding(28)
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 28).padding(.bottom, 28)
         }
         .onChange(of: host.visible) { visible in if !visible { autoplay = false } }
         .onChange(of: movie.status) { status in
@@ -59,7 +61,7 @@ struct MacDetails: View {
 
     @ViewBuilder private func controls(_ api: API) -> some View {
         if let fraction = movie.watchedFraction {
-            ProgressView(value: fraction)
+            ProgressView(value: fraction).tint(.white)
             Text(movie.timeLeft ?? "").foregroundStyle(.secondary)
         } else if movie.isWatched {
             Label("Watched", systemImage: "checkmark.circle.fill").foregroundStyle(.mint)
@@ -74,7 +76,7 @@ struct MacDetails: View {
                     host.player.play(movie, api: api)
                 } label: {
                     Label(movie.resumePosition.map { "Resume from \(formatTimestamp($0))" } ?? "Play", systemImage: "play.fill")
-                }.buttonStyle(.borderedProminent)
+                }.movieAction(primary: true)
                 if movie.resumePosition != nil {
                     Button("Start Over") { host.player.play(movie, api: api, restart: true) }
                 }
@@ -82,7 +84,7 @@ struct MacDetails: View {
                 Button(autoplay ? "Cancel Autoplay" : movie.status == .failed ? "Try Again" : "Play When Ready") {
                     if autoplay { autoplay = false }
                     else { prepare(api, play: true) }
-                }.buttonStyle(.borderedProminent)
+                }.movieAction(primary: true)
                 if !autoplay && (movie.status == .needsPrep || (movie.status == .queued && (movie.queuePosition ?? 0) > 1)) {
                     Button(movie.status == .queued ? "Prepare Next" : "Prepare Movie") { prepare(api, play: false) }
                 }
@@ -97,7 +99,7 @@ struct MacDetails: View {
                     if api.server == model.server { model.update(result) }
                 }
             }
-        }.controlSize(.large).disabled(working)
+        }.movieAction().controlSize(.large).disabled(working)
     }
 
     private var statusText: String {

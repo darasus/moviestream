@@ -14,12 +14,12 @@ internal sealed partial class MovieWindow
         void Previous() { if (series != null) Episodes(series); else Catalog(); }
         var panel = Panel(1180);
         panel.Children.Add(Button(series == null ? "Library" : series.Series, Previous, "\uE72B"));
-        var hero = Artwork(api.Link(movie.BackdropURL ?? movie.ThumbURL), 278, true, 16);
+        var hero = Artwork(api.Link(movie.BackdropURL ?? movie.ThumbURL), 278, true, 8);
         var title = Stack(false, 10);
         title.VerticalAlignment = VerticalAlignment.Bottom;
         title.Margin = new Thickness(32);
         title.Children.Add(Eyebrow(movie.Episode?.Label ?? "MOVIE"));
-        title.Children.Add(Text(movie.Name, 38, bold: true));
+        title.Children.Add(Text(movie.Name, 32, bold: true));
         title.Children.Add(Text(movie.Details, 16, 0xDDE6FA));
         hero.Children.Add(title);
         panel.Children.Add(hero);
