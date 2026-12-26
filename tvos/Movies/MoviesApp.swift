@@ -38,10 +38,10 @@ struct ServerPickerView: View {
                 Wordmark()
                 VStack(alignment: .leading, spacing: 16) {
                     Text("Connect to your library")
-                        .font(.system(size: 72, weight: .bold))
+                        .font(.system(size: 72, weight: .bold)).tracking(-1.6)
                     Text("Open MovieStream on a computer connected to the same network as this Apple TV.")
-                        .font(.callout)
-                        .foregroundStyle(.white.opacity(0.78))
+                        .font(.callout).lineSpacing(4)
+                        .foregroundStyle(.white.opacity(0.86))
                         .frame(maxWidth: 850, alignment: .leading)
                 }
 
@@ -167,7 +167,7 @@ struct Horizon: View {
         }
         .clipped()
         .overlay {
-            LinearGradient(colors: [.black.opacity(0.62), .clear], startPoint: .leading, endPoint: .trailing)
+            LinearGradient(colors: [.black.opacity(0.82), .black.opacity(0.48), .clear], startPoint: .leading, endPoint: .trailing)
         }
         .ignoresSafeArea()
     }

@@ -46,7 +46,10 @@ internal sealed partial class MovieWindow
         form.Margin = new Thickness(66, 42, 0, 42);
         form.HorizontalAlignment = HorizontalAlignment.Left;
         form.VerticalAlignment = VerticalAlignment.Center;
-        form.Children.Add(Icon("\uE8B2", 28));
+        var icon = Icon("\uE8B2", 32);
+        icon.HorizontalAlignment = HorizontalAlignment.Left;
+        icon.Foreground = ThemeBrush("AccentTextFillColorPrimaryBrush", Accent);
+        form.Children.Add(icon);
         form.Children.Add(Text("Your home cinema", 40, bold: true));
         form.Children.Add(Text("Play on this PC or share your movie collection with phones, TVs and tablets on your home network.", 17, 0xD5DFEF));
         var actions = Stack(true);
@@ -55,7 +58,7 @@ internal sealed partial class MovieWindow
         actions.Children.Add(ActionButton("Choose folder", Pick, "\uE8B7", prefs.Folder == null));
         form.Children.Add(actions);
         form.Children.Add(Text("Anyone on this network can watch while sharing is on. Use a trusted network. Closing the window keeps sharing active. Hosting needs FFmpeg and ffprobe on PATH.", 13, Muted));
-        var heading = Text("Connect to a library", 18, bold: true);
+        var heading = Text("Connect to a library", 20, bold: true);
         heading.Margin = new Thickness(0, 16, 0, 0);
         form.Children.Add(heading);
         var address = new TextBox { PlaceholderText = "Server address or IP", Text = prefs.Address ?? "", VerticalAlignment = VerticalAlignment.Center };

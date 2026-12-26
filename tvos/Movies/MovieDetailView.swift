@@ -23,38 +23,35 @@ struct MovieDetailView: View {
         ZStack(alignment: .bottomLeading) {
             Artwork(primary: movie.backdropURL, fallback: movie.thumbURL, title: "")
                 .ignoresSafeArea()
-            // Darken the bottom-left corner so the text stays readable on bright pictures.
-            LinearGradient(stops: [.init(color: .clear, location: 0.3), .init(color: .black.opacity(0.95), location: 1)],
-                           startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea()
-            LinearGradient(colors: [.black.opacity(0.7), .clear], startPoint: .leading, endPoint: .center)
-                .ignoresSafeArea()
+            BackdropShade().ignoresSafeArea()
 
             VStack(alignment: .leading, spacing: 22) {
                 Text(movie.title)
-                    .font(.system(size: 82, weight: .bold))
+                    .font(.system(size: 82, weight: .bold)).tracking(-1.8)
+                    .frame(maxWidth: 1300, alignment: .leading)
                     .lineLimit(2).minimumScaleFactor(0.6)
                 Text(movie.fullDetails)
-                    .font(.callout.weight(.medium))
-                    .foregroundStyle(.white.opacity(0.75))
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.9))
                 if let tagline = movie.tagline, !tagline.isEmpty {
                     Text(tagline).font(.headline).italic()
                 }
                 if let overview = movie.overview, !overview.isEmpty {
                     Text(overview)
                         .font(.callout)
+                        .lineSpacing(5).foregroundStyle(.white.opacity(0.86))
                         .lineLimit(5)
                         .frame(maxWidth: 1100, alignment: .leading)
                 }
                 if let fraction = current.watchedFraction, let left = current.timeLeft {
                     HStack(spacing: 20) {
                         ProgressBar(fraction: fraction).frame(width: 300)
-                        Text(left).font(.callout)
+                        Text(left).font(.callout).monospacedDigit()
                     }
                 } else if current.isWatched {
                     Label("Watched", systemImage: "checkmark.circle.fill").font(.callout)
                 }
-                actions
+                actions.padding(.top, 12)
             }
             .shadow(color: .black.opacity(0.5), radius: 8)
             .padding(.bottom, 30)

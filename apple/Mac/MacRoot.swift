@@ -52,15 +52,15 @@ struct MacRoot: View {
                     Button("Cancel") { Task { await host.stop() } }.disabled(busy == "Stopping…")
                 } else {
                     Text(host.folder == nil ? "Your home cinema" : "Sharing is off")
-                        .font(.system(size: 44, weight: .bold, design: .rounded))
+                        .font(.system(size: 48, weight: .bold)).tracking(-1.2)
                     Text(host.folder?.path ?? "Watch on this Mac or share your movies with other devices on your home network.")
-                        .font(.title3).foregroundStyle(.secondary).textSelection(.enabled)
+                        .font(.system(size: 17)).lineSpacing(4).foregroundStyle(.white.opacity(0.84)).textSelection(.enabled)
                     HStack {
                         Button(host.folder == nil ? "Choose Folder…" : "Start Sharing") {
                             if host.folder == nil { host.chooseFolder() } else { host.start() }
                         }.movieAction(primary: true)
                         Button("Connect to Server…") { remote = true }.movieAction()
-                    }.controlSize(.large)
+                    }.controlSize(.large).padding(.vertical, 5)
                     Text("Anyone on your network can watch while sharing is on. Use a trusted network.")
                         .foregroundStyle(.secondary)
                 }
@@ -119,9 +119,11 @@ struct MacSettings: View {
     var body: some View {
         VStack(alignment: .leading) {
             HStack {
-                Button("‹ Back") { host.settings = false }.keyboardShortcut(.cancelAction)
-                Text("Settings").font(.title2.bold())
-            }.padding(.horizontal, 24).padding(.top, 16)
+                Button { host.settings = false } label: { Label("Back", systemImage: "chevron.left") }
+                    .movieAction().keyboardShortcut(.cancelAction)
+                Text("Settings").font(.title.bold())
+            }.frame(maxWidth: 704, alignment: .leading)
+                .frame(maxWidth: .infinity).padding(.top, 16)
             Form {
                 Section("Sharing") {
                     Text(host.busy ?? (host.running ? "Sharing on port \(host.preferences.port)" :
@@ -186,7 +188,7 @@ struct MacSettings: View {
                         NSPasteboard.general.setString(host.log.joined(separator: "\n"), forType: .string)
                     }
                 }
-            }.formStyle(.grouped)
+            }.formStyle(.grouped).scrollContentBackground(.hidden)
         }
         .alert("Clear unused converted copies?", isPresented: $clearing) {
             Button("Cancel", role: .cancel) {}
@@ -236,6 +238,20 @@ extension Color {
 
 // Keep the native material responsive to accessibility and window activation.
 extension View {
+    func moviePanel() -> some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return background(.white.opacity(0.055), in: shape)
+            .overlay(shape.strokeBorder(.white.opacity(0.09), lineWidth: 0.75))
+    }
+
+    @ViewBuilder func movieIconButton() -> some View {
+        if #available(macOS 26, *) {
+            buttonStyle(.glass).buttonBorderShape(.circle)
+        } else {
+            buttonStyle(.bordered)
+        }
+    }
+
     @ViewBuilder func movieGlass() -> some View {
         if #available(macOS 26, *) {
             glassEffect(.regular, in: Capsule())
@@ -289,15 +305,15 @@ struct WindowHeader<Controls: View>: View {
                         Image(systemName: host.running ? "antenna.radiowaves.left.and.right" : "desktopcomputer")
                         Text(name).lineLimit(1).truncationMode(.middle)
                         Image(systemName: "chevron.down").font(.caption.bold())
-                    }.padding(.horizontal, 13).frame(height: 34).contentShape(Capsule())
+                    }.padding(.horizontal, 13).frame(height: 36).contentShape(Capsule())
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 182).frame(height: 34).movieGlass().help(host.running ? "Sharing · " + name : name)
+                .frame(maxWidth: 182).frame(height: 36).movieGlass().help(host.running ? "Sharing · " + name : name)
             }
             Button { host.settings.toggle() } label: {
                 Image(systemName: host.settings ? "xmark" : "gearshape")
-                    .font(.system(size: 16)).frame(width: 23, height: 23)
-            }.movieAction().help(host.settings ? "Close Settings" : "Settings")
+                    .font(.system(size: 16)).frame(width: 24, height: 24)
+            }.movieIconButton().help(host.settings ? "Close Settings" : "Settings")
         }
         .padding(.leading, 86).padding(.trailing, 22).frame(height: 62)
         .background(TitleBar())

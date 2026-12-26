@@ -18,6 +18,8 @@ targetTemplates:
       - ../tvos/Movies/Stores.swift
       - ../tvos/Movies/PlaybackSession.swift
       - ../tvos/Movies/StreamLoader.swift
+      - path: ../tvos/Movies/Assets.xcassets/MovieStreamMark.imageset/mark.png
+        buildPhase: resources
       - path: ../assets/horizon.jpg
         buildPhase: resources
     settings:
@@ -59,8 +61,6 @@ targets:
       Release: ../desktop/Version.xcconfig
     sources:
       - Mac
-      - path: ../tvos/Movies/Assets.xcassets/MovieStreamMark.imageset/mark.png
-        buildPhase: resources
       - path: ../desktop/icon/MovieStream.icns
         buildPhase: resources
     settings:

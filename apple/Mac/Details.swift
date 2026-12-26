@@ -10,40 +10,33 @@ struct MacDetails: View {
     @State private var working = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                MacArtwork(movie: movie, wide: true).frame(height: 344)
-                    .overlay(LinearGradient(colors: [.clear, .black.opacity(0.9)], startPoint: .top, endPoint: .bottom))
-                    .overlay(alignment: .bottomLeading) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(movie.title).font(.system(size: 36, weight: .bold, design: .rounded)).lineLimit(2)
-                            Text(movie.fullDetails).font(.headline)
-                        }.padding(24)
-                    }.overlay(alignment: .topLeading) {
-                        Button(action: back) { Label("Back", systemImage: "chevron.left") }
-                            .movieAction().keyboardShortcut(.cancelAction).padding(.leading, 24).padding(.top, 72)
-                    }.padding(.horizontal, -28)
-                if let tagline = movie.tagline, !tagline.isEmpty { Text(tagline).font(.title3.italic()) }
-                if let overview = movie.overview { Text(overview).font(.body).lineSpacing(3) }
-                if let api = model.api { controls(api) }
-                Divider()
-                if let file = movie.file {
-                    Label(file, systemImage: "film").textSelection(.enabled).font(.headline)
-                    Text([movie.format, ByteCountFormatter.string(fromByteCount: movie.size, countStyle: .file), movie.plan]
-                        .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  ")).foregroundStyle(.secondary)
-                    if let files = host.files {
-                        HStack(spacing: 10) {
-                            Button("Fix Match…") { matching = true }
-                            Button("Rename…") { rename(files, file) }
-                            Button("Show in Finder") {
-                                do { NSWorkspace.shared.activateFileViewerSelecting([try files.video(file)]) }
-                                catch { host.show(error) }
-                            }
-                            Button("Move to Trash…", role: .destructive) { trash(files, file) }
-                        }.disabled(working)
+        GeometryReader { window in
+            let inset = min(60, max(28, window.size.width * 0.039))
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    CinemaBackdrop(movie: movie)
+                        .frame(height: min(530, max(268, window.size.height * 0.46)))
+                        .overlay(alignment: .bottomLeading) {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text(movie.title).font(.system(size: min(64, window.size.width * 0.046), weight: .bold))
+                                    .tracking(-1.3).lineLimit(2).minimumScaleFactor(0.65)
+                                Text(movie.fullDetails).font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(.white.opacity(0.9)).lineLimit(2)
+                            }.padding(.horizontal, inset)
+                        }
+                        .overlay(alignment: .topLeading) {
+                            Button(action: back) { Label("Back", systemImage: "chevron.left") }
+                                .movieAction().keyboardShortcut(.cancelAction).padding(.leading, inset).padding(.top, 72)
+                        }.padding(.horizontal, -inset)
+                    if let api = model.api { controls(api) }
+                    if let tagline = movie.tagline, !tagline.isEmpty { Text(tagline).font(.title3.italic()) }
+                    if let overview = movie.overview, !overview.isEmpty {
+                        Text(overview).font(.system(size: 16)).lineSpacing(5).foregroundStyle(.white.opacity(0.86))
+                            .frame(maxWidth: 720, alignment: .leading)
                     }
-                }
-            }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 28).padding(.bottom, 28)
+                    if let file = movie.file { filePanel(file).padding(.top, 8) }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, inset).padding(.bottom, 36)
+            }
         }
         .onChange(of: host.visible) { visible in if !visible { autoplay = false } }
         .onChange(of: movie.status) { status in
@@ -59,10 +52,31 @@ struct MacDetails: View {
         }
     }
 
+    private func filePanel(_ file: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(file, systemImage: "film").textSelection(.enabled).font(.headline)
+            Text([movie.format, ByteCountFormatter.string(fromByteCount: movie.size, countStyle: .file), movie.plan]
+                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  ")).foregroundStyle(.secondary)
+            if let files = host.files {
+                HStack(spacing: 10) {
+                    Button("Fix Match…") { matching = true }
+                    Button("Rename…") { rename(files, file) }
+                    Button("Show in Finder") {
+                        do { NSWorkspace.shared.activateFileViewerSelecting([try files.video(file)]) }
+                        catch { host.show(error) }
+                    }
+                    Button("Move to Trash…", role: .destructive) { trash(files, file) }
+                }.disabled(working).padding(.top, 6)
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(18).moviePanel()
+    }
+
     @ViewBuilder private func controls(_ api: API) -> some View {
         if let fraction = movie.watchedFraction {
-            ProgressView(value: fraction).tint(.white)
-            Text(movie.timeLeft ?? "").foregroundStyle(.secondary)
+            HStack(spacing: 14) {
+                ProgressView(value: fraction).tint(.white).frame(maxWidth: 250)
+                Text(movie.timeLeft ?? "").foregroundStyle(.secondary).monospacedDigit()
+            }
         } else if movie.isWatched {
             Label("Watched", systemImage: "checkmark.circle.fill").foregroundStyle(.mint)
         }
@@ -70,7 +84,7 @@ struct MacDetails: View {
             if movie.status == .preparing { ProgressView(value: movie.progress) }
             Text(statusText).foregroundStyle(movie.status == .failed ? Color.orange : Color.secondary)
         }
-        HStack {
+        HStack(spacing: 12) {
             if movie.status == .ready {
                 Button {
                     host.player.play(movie, api: api)
@@ -99,7 +113,7 @@ struct MacDetails: View {
                     if api.server == model.server { model.update(result) }
                 }
             }
-        }.movieAction().controlSize(.large).disabled(working)
+        }.font(.headline).movieAction().controlSize(.large).disabled(working)
     }
 
     private var statusText: String {
