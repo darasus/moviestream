@@ -21,7 +21,7 @@ data class Movie(
     val poster: String, val backdrop: String, val overview: String, val details: String,
     val series: String, val seriesId: String, val label: String, val first: Boolean,
     val position: Double, val duration: Double, val watched: Boolean, val updated: Long,
-    val progress: Double, val error: String
+    val progress: Double, val error: String, val rating: Double? = null
 ) {
     val fraction: Float? get() = if (position > 0 && duration > 0)
         (position / duration).toFloat().coerceIn(0f, 1f) else null
@@ -55,7 +55,8 @@ data class Movie(
                 json.optString("overview"), details, ep.optString("series"), ep.optString("seriesID"),
                 ep.optString("label"), ep.optBoolean("first", true), json.optDouble("position", 0.0),
                 seconds, json.optBoolean("watched"), json.optLong("watchedAt"),
-                json.optDouble("progress", 0.0), json.optString("error")
+                json.optDouble("progress", 0.0), json.optString("error"),
+                json.optDouble("rating").takeIf { it > 0 && it <= 10 }
             )
         }
     }
