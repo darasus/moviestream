@@ -1,0 +1,26 @@
+name: Upload Apple listing screenshots for 0.8.1
+on:
+  push:
+    branches: [release/apple-media-0.8.1]
+    paths:
+      - 'docs/app-store/0.8.1/**'
+      - 'scripts/apple-listing-media.mjs'
+      - '.github/workflows/apple-media.yml'
+permissions:
+  contents: read
+concurrency: apple-listing-media-0.8.1
+jobs:
+  upload:
+    if: github.repository == 'darasus/moviestream'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Populate empty English screenshot slots on the two drafts
+        env:
+          KEY: ${{ secrets.ASC_KEY_P8 }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+        run: node scripts/apple-listing-media.mjs
