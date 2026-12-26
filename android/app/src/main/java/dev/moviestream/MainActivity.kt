@@ -134,6 +134,48 @@ private fun MovieStream(tv: Boolean) {
 }
 
 @Composable
+private fun PrivacyPolicy(compact: Boolean = false) {
+    var visible by rememberSaveable { mutableStateOf(false) }
+    if (compact) {
+        IconButton({ visible = true }, Modifier.highlight()) {
+            Icon(Icons.Default.Info, "Privacy policy")
+        }
+    } else {
+        TextButton({ visible = true }, Modifier.highlight()) { Text("Privacy policy") }
+    }
+    if (!visible) return
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = { visible = false },
+        modifier = Modifier.onPreviewKeyEvent { event ->
+            val direction = when (event.key) {
+                Key.DirectionDown -> 1
+                Key.DirectionUp -> -1
+                else -> return@onPreviewKeyEvent false
+            }
+            if (event.type != KeyEventType.KeyDown || scroll.maxValue == 0) return@onPreviewKeyEvent false
+            scope.launch { scroll.scrollTo(scroll.value + direction * scroll.viewportSize / 2) }
+            true
+        },
+        title = { Text("Privacy policy") },
+        text = {
+            Column(Modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("MovieStream · Darasus B.V.")
+                Text("MovieStream finds computers on your local network and remembers the server name and address on this device. Choose Disconnect to forget them. Use a trusted network because local HTTP streams are unencrypted.")
+                Text("Your server receives your network address and playback requests. It stores watch history and resume positions, which other people using the library may see. Ask the server owner to remove that history. Uninstalling this app leaves the server’s records in place.")
+                Text("Darasus does not receive your videos, titles or viewing history. The desktop server may send a license key and pseudonymous device and session codes to Darasus to manage device limits. The app has no ads or analytics.")
+                Text("The direct APK checks GitHub for updates. Google Play handles updates for the Play edition.")
+                Text("Questions or deletion requests: hey@darasus.com\ngetmoviestream.com/privacy.html")
+            }
+        },
+        confirmButton = {
+            TextButton({ visible = false }, Modifier.highlight()) { Text("Close") }
+        }
+    )
+}
+
+@Composable
 private fun Connect(tv: Boolean, busy: Boolean, error: String?, connect: (String) -> Unit) {
     var address by rememberSaveable { mutableStateOf("") }
     var manual by rememberSaveable { mutableStateOf(!tv) }
@@ -171,6 +213,7 @@ private fun Connect(tv: Boolean, busy: Boolean, error: String?, connect: (String
                 }
             }
             if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
+            PrivacyPolicy()
         }
     }
 }
@@ -266,6 +309,7 @@ private fun Catalog(api: Library, name: String, tv: Boolean, disconnect: () -> U
                     IconButton({ reload() }, Modifier.highlight(), enabled = !loading) {
                         Icon(Icons.Default.Refresh, "Refresh library")
                     }
+                    PrivacyPolicy(compact = true)
                     IconButton(disconnect, Modifier.highlight()) {
                         Icon(Icons.AutoMirrored.Filled.ExitToApp, "Disconnect")
                     }
