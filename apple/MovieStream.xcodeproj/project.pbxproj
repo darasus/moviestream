@@ -20,6 +20,7 @@
 		915F8A4BB44850B53D48C32A /* Updates.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5EE6492A46649BB33379511 /* Updates.swift */; };
 		95DB193AAEFE84DA9EEB5C3D /* Stores.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FFAFC67B5528A91789CE786 /* Stores.swift */; };
 		96CADD20B949BB83B0937C7D /* Details.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFE596F1BAFC48317BED91D0 /* Details.swift */; };
+		9C8B045B31CFD90A9E160368 /* MovieMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1D39516BC29BFB872E6FC94 /* MovieMetadata.swift */; };
 		A190B109992A779210FC5854 /* Connection.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAE0227920897E82064F59F4 /* Connection.swift */; };
 		A8BC97CBE76752B609123375 /* MacPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18B8EB98F4DFF8CEEC049DD9 /* MacPlayer.swift */; };
 		A936F2499F01E96F6F8C1EE1 /* StreamLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5E0380015EF14C5C43346C4 /* StreamLoader.swift */; };
@@ -28,6 +29,7 @@
 		C29ABE694555026BBA1E8898 /* MovieStreamApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0A984EF216E37A888C76B2D /* MovieStreamApp.swift */; };
 		CB19321124B337AC469B14A4 /* horizon.jpg in Resources */ = {isa = PBXBuildFile; fileRef = B87E5EBAFE00785FDA78798A /* horizon.jpg */; };
 		CF533DD1CDF6E60833D4012C /* Catalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3644170ED73DF2C66677D7CB /* Catalog.swift */; };
+		CF5D0C71BDCE73E9DBEEFAE9 /* MovieMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1D39516BC29BFB872E6FC94 /* MovieMetadata.swift */; };
 		D7F8F8804AF7E1F33E551122 /* mark.png in Resources */ = {isa = PBXBuildFile; fileRef = E0695B806BCCA8EF4E7DCEE5 /* mark.png */; };
 		D966C6F29DE041952C8539A4 /* Connection.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAE0227920897E82064F59F4 /* Connection.swift */; };
 		E571E3E4437B3DFCA6BE15B7 /* PlaybackSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A3B35C8630BC1A556514A8B /* PlaybackSession.swift */; };
@@ -63,6 +65,7 @@
 		8831899E1660DDF1B7CA5272 /* MacRoot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacRoot.swift; sourceTree = "<group>"; };
 		901EC51C5F4AD9F8910D3C89 /* LibraryHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryHost.swift; sourceTree = "<group>"; };
 		9FFAFC67B5528A91789CE786 /* Stores.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Stores.swift; sourceTree = "<group>"; };
+		B1D39516BC29BFB872E6FC94 /* MovieMetadata.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovieMetadata.swift; sourceTree = "<group>"; };
 		B5E0380015EF14C5C43346C4 /* StreamLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamLoader.swift; sourceTree = "<group>"; };
 		B5EE6492A46649BB33379511 /* Updates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Updates.swift; sourceTree = "<group>"; };
 		B87E5EBAFE00785FDA78798A /* horizon.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = horizon.jpg; sourceTree = "<group>"; };
@@ -114,6 +117,7 @@
 			isa = PBXGroup;
 			children = (
 				6328286498A2CD05D638E9A1 /* Model.swift */,
+				B1D39516BC29BFB872E6FC94 /* MovieMetadata.swift */,
 				4A3B35C8630BC1A556514A8B /* PlaybackSession.swift */,
 				F4999B3F68646F436F4EF611 /* PlayerView.swift */,
 				9FFAFC67B5528A91789CE786 /* Stores.swift */,
@@ -350,6 +354,7 @@
 				521BEE2E352C6C5D1FD6F617 /* Catalog.swift in Sources */,
 				D966C6F29DE041952C8539A4 /* Connection.swift in Sources */,
 				EF4B9E5613EA7AB8FF73FE80 /* Model.swift in Sources */,
+				CF5D0C71BDCE73E9DBEEFAE9 /* MovieMetadata.swift in Sources */,
 				B428077116BCB3AC1887F4AA /* MovieStreamApp.swift in Sources */,
 				E571E3E4437B3DFCA6BE15B7 /* PlaybackSession.swift in Sources */,
 				0E40307A11CAE5D47EF40FBA /* PlayerView.swift in Sources */,
@@ -370,6 +375,7 @@
 				A8BC97CBE76752B609123375 /* MacPlayer.swift in Sources */,
 				AF95816E06C0642A324867ED /* MacRoot.swift in Sources */,
 				4CF1A8A02CEB4EDB08493523 /* Model.swift in Sources */,
+				9C8B045B31CFD90A9E160368 /* MovieMetadata.swift in Sources */,
 				C29ABE694555026BBA1E8898 /* MovieStreamApp.swift in Sources */,
 				83D8E53AF2E1810A153E8FCC /* PlaybackSession.swift in Sources */,
 				95DB193AAEFE84DA9EEB5C3D /* Stores.swift in Sources */,

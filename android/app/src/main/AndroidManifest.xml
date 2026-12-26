@@ -1,16 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-feature android:name="android.software.leanback" android:required="false"/>
     <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
-    <application android:label="MovieStream" android:icon="@drawable/mark" android:banner="@drawable/banner"
+    <application android:label="MovieStream" android:icon="@mipmap/ic_launcher" android:banner="@drawable/banner"
         android:theme="@android:style/Theme.Material.NoActionBar" android:usesCleartextTraffic="true"
         android:allowBackup="false" android:supportsRtl="true">
-        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.updates"
-            android:exported="false" android:grantUriPermissions="true">
-            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/updates"/>
-        </provider>
         <activity android:name=".PlayerActivity" android:exported="false"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"/>
         <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">

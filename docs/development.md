@@ -96,10 +96,11 @@ SIMULATOR_UDID="<tvOS simulator UDID>" TRACK_LANGUAGE=en START_SECONDS=20 \
 
 ## MovieStream artwork
 
-The apps share the ribbon logo in `assets/mark.svg` and the icon background in `scripts/icon-background.svg`. After editing either SVG, run these commands from the repository root on macOS to regenerate the Mac icon, Apple TV layers and Top Shelf images.
+The apps share the ribbon logo in `assets/mark.svg` and the icon background in `scripts/icon-background.svg`. After editing either SVG, run all three commands from the repository root on macOS. They regenerate the Mac icon, Apple TV layers and Top Shelf images, shared in-app mark, iPhone and iPad icon, Android launcher layers and TV banner, and Windows icon.
 
 ```sh
 swift desktop/icon/make-icon.swift
+swift scripts/make-icons.swift
 swift tvos/scripts/make_icons.swift tvos/Movies
 ```
 
@@ -117,7 +118,7 @@ Use **Re-run failed jobs** on the failed run to retry. For a fresh build of the 
 
 ### Android and Windows
 
-Keep a secure offline backup of the original Android signing key. Supply a Base64-encoded PKCS#12 keystore with alias `moviestream` in `ANDROID_KEYSTORE_BASE64` and its password in `ANDROID_KEYSTORE_PASSWORD`. Replacing the key prevents existing installations from upgrading. The APK checks GitHub Releases and verifies the version, size and digest before handing installation to Android. Approve the system prompt on phones, tablets or TVs. Distribute this APK directly. The AAB is a separate artifact for store submission.
+Keep a secure offline backup of the original Android signing key. Supply a Base64-encoded PKCS#12 keystore with alias `moviestream` in `ANDROID_KEYSTORE_BASE64` and its password in `ANDROID_KEYSTORE_PASSWORD`. Replacing the key prevents existing installations from upgrading. The APK checks GitHub Releases and verifies the version, size and digest before handing installation to Android. Approve the system prompt on phones, tablets or TVs. Distribute this APK directly. Build the website APK with `assembleDirectRelease`. Use `bundlePlayRelease` for the Google Play AAB covering phones, tablets and Android TV. Only the direct flavor compiles the GitHub updater, its file provider and the package installation permission. Google Play manages updates for the Play flavor.
 
 Use the Windows Setup.exe asset for installation. Velopack reads `releases.win.json` and downloads the matching full package from the latest GitHub release when the user chooses **Update and restart**.
 
