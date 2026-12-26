@@ -16,12 +16,23 @@ internal sealed partial class MovieWindow
     private static Brush ThemeBrush(string key, uint fallback) =>
         Application.Current.Resources.TryGetValue(key, out var value) && value is Brush brush ? brush : Ink(fallback);
 
-    private static TextBlock Text(string text, double size = 14, uint color = 0xFFFFFF, bool bold = false) => new()
+    private static TextBlock Text(string text, double size = 14, uint color = 0xFFFFFF, bool bold = false)
     {
-        Text = text, FontSize = size, Foreground = Ink(color),
-        FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
-        TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
-    };
+        var label = new TextBlock
+        {
+            Text = text, FontSize = size, Foreground = color == Muted
+                ? ThemeBrush("TextFillColorSecondaryBrush", Muted) : Ink(color),
+            FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
+            TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
+        };
+        if (bold && size >= 20)
+        {
+            var key = size >= 40 ? "TitleLargeTextBlockStyle" : size >= 28 ? "TitleTextBlockStyle" : "SubtitleTextBlockStyle";
+            if (Application.Current.Resources.TryGetValue(key, out var resource) && resource is Style style)
+                label.Style = style;
+        }
+        return label;
+    }
 
     private static TextBlock Line(string value, double size = 14, uint color = 0xFFFFFF, bool bold = false)
     {
@@ -101,21 +112,36 @@ internal sealed partial class MovieWindow
     {
         var grid = new Grid { Height = height, CornerRadius = new CornerRadius(radius), Background = Ink(Card) };
         var source = new BitmapImage { DecodePixelWidth = shade ? 1800 : 550, UriSource = uri };
-        grid.Background = new ImageBrush
+        grid.Children.Add(new Border { Background = new ImageBrush
         {
             ImageSource = source, Stretch = Stretch.UniformToFill,
             AlignmentX = double.IsNaN(height) ? AlignmentX.Right : AlignmentX.Center
-        };
+        } });
         if (shade)
         {
-            var gradient = new LinearGradientBrush { StartPoint = new(0, .6), EndPoint = new(1, .32) };
-            gradient.GradientStops.Add(new GradientStop { Color = Color.FromArgb(247, 6, 12, 22) });
-            gradient.GradientStops.Add(new GradientStop { Color = Color.FromArgb(188, 6, 12, 22), Offset = .39 });
-            gradient.GradientStops.Add(new GradientStop { Color = Color.FromArgb(10, 6, 12, 22), Offset = 1 });
+            var gradient = new LinearGradientBrush { StartPoint = new(0, .5), EndPoint = new(1, .5) };
+            gradient.GradientStops.Add(new GradientStop { Color = Color.FromArgb(240, 10, 14, 22) });
+            gradient.GradientStops.Add(new GradientStop { Color = Color.FromArgb(174, 10, 14, 22), Offset = .38 });
+            gradient.GradientStops.Add(new GradientStop { Color = Color.FromArgb(0, 10, 14, 22), Offset = .86 });
             grid.Children.Add(new Border { Background = gradient });
+            grid.Children.Add(ArtworkFade());
         }
         return grid;
     }
+
+    private static Border ArtworkFade() => new()
+    {
+        IsHitTestVisible = false,
+        Background = new LinearGradientBrush
+        {
+            StartPoint = new(.5, 0), EndPoint = new(.5, 1),
+            GradientStops =
+            {
+                new GradientStop { Color = Color.FromArgb(0, 0, 0, 0), Offset = .36 },
+                new GradientStop { Color = Color.FromArgb(166, 0, 0, 0), Offset = 1 }
+            }
+        }
+    };
 
     private static Grid Meter(double fraction)
     {
@@ -148,7 +174,7 @@ internal sealed partial class MovieWindow
 
     private static StackPanel Panel(double width = 1500) => new()
     {
-        MaxWidth = width, Padding = new Thickness(32, 18, 32, 38), Spacing = 20,
+        MaxWidth = width, Padding = new Thickness(32, 24, 32, 40), Spacing = 20,
         HorizontalAlignment = HorizontalAlignment.Stretch
     };
 

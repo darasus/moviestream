@@ -48,6 +48,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import coil.compose.AsyncImage
 import kotlinx.coroutines.*
@@ -63,7 +64,10 @@ class MainActivity : ComponentActivity() {
             val dark = isSystemInDarkTheme() || tv
             val colors = when {
                 tv -> darkColorScheme(primary = Color.White, onPrimary = ink, background = ink, surface = ink,
-                    primaryContainer = Color(0xff35465c), onPrimaryContainer = Color.White)
+                    primaryContainer = Color(0xff35465c), onPrimaryContainer = Color.White,
+                    surfaceContainer = Color(0xff182233), surfaceContainerHigh = Color(0xff222e42),
+                    secondaryContainer = Color(0xff29374d), onSecondaryContainer = Color.White,
+                    onSurface = Color.White, onSurfaceVariant = Color(0xffc7cfdd))
                 Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this)
                 dark -> darkColorScheme()
                 else -> lightColorScheme()
@@ -78,9 +82,11 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun Modifier.highlight(shape: Shape = CircleShape): Modifier {
     var focused by remember { mutableStateOf(false) }
-    return onFocusChanged { focused = it.hasFocus }
-        .border(if (focused) 3.dp else 0.dp,
-            if (focused) MaterialTheme.colorScheme.primary else Color.Transparent, shape)
+    val outline = onFocusChanged { focused = it.hasFocus }
+    if (!focused) return outline
+    // Separate the focus ring from light controls as well as dark backgrounds.
+    return outline.border(3.dp, MaterialTheme.colorScheme.primary, shape)
+        .border(5.dp, MaterialTheme.colorScheme.surface, shape)
 }
 
 @Composable
@@ -144,29 +150,35 @@ private fun Connect(tv: Boolean, busy: Boolean, error: String?, connect: (String
         discovery.start()
         onPauseOrDispose { discovery.stop() }
     }
-    val surface = MaterialTheme.colorScheme.surface
+    val scheme = MaterialTheme.colorScheme
     Image(painterResource(R.drawable.horizon), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-    Box(Modifier.fillMaxSize().background(if (tv) Brush.horizontalGradient(listOf(ink, ink.copy(alpha = .75f), Color.Transparent))
-        else Brush.verticalGradient(listOf(surface.copy(alpha = .25f), surface, surface))),
+    val backdrop = if (tv) Brush.horizontalGradient(0f to ink, .43f to ink.copy(alpha = .76f), 1f to Color.Transparent)
+        else Brush.verticalGradient(0f to scheme.surface.copy(alpha = .28f), .38f to scheme.surface, 1f to scheme.surface)
+    Box(Modifier.fillMaxSize().background(backdrop),
         contentAlignment = if (tv) Alignment.CenterStart else Alignment.Center) {
         Column(Modifier.systemBarsPadding().imePadding().verticalScroll(rememberScrollState())
-            .padding(if (tv) 40.dp else 24.dp).widthIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            .padding(horizontal = if (tv) 48.dp else 24.dp, vertical = 32.dp).widthIn(max = 440.dp)
+            .then(if (tv) Modifier else Modifier.background(scheme.surfaceContainer, MaterialTheme.shapes.extraLarge).padding(24.dp)),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Image(painterResource(R.drawable.mark), null, Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)))
                 Text("MovieStream", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             }
-            Text("Connect to your library", style = MaterialTheme.typography.headlineLarge)
-            Text("Choose a computer on your home network or enter its address.")
+            Text("Connect to your library", style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.SemiBold, letterSpacing = (-0.6).sp)
+            Text("Choose a computer on your home network or enter its address.", color = scheme.onSurfaceVariant)
+            val action = (if (tv) Modifier else Modifier.fillMaxWidth()).heightIn(min = 48.dp)
             nearby.forEach { (name, url) ->
-                Button({ connect(url) }, Modifier.highlight(), enabled = !busy) { Text(name) }
+                FilledTonalButton({ connect(url) }, action.highlight(), enabled = !busy) { Text(name) }
             }
             if (!manual) {
-                Button({ manual = true }, Modifier.highlight()) { Text("Enter address") }
+                Button({ manual = true }, action.highlight()) { Text("Enter address") }
             } else {
-                OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth().highlight().remoteInput(tv),
+                OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth().remoteInput(tv),
+                    shape = MaterialTheme.shapes.medium,
                     keyboardOptions = KeyboardOptions(showKeyboardOnFocus = !tv),
                     label = { Text("Server address") }, placeholder = { Text("192.168.1.20:8765") }, singleLine = true)
-                Button({ connect(address) }, Modifier.highlight(), enabled = !busy && address.isNotBlank()) {
+                Button({ connect(address) }, action.highlight(), enabled = !busy && address.isNotBlank()) {
                     Text(if (busy) "Connecting…" else "Connect")
                 }
             }
@@ -239,17 +251,18 @@ private fun Catalog(api: Library, name: String, tv: Boolean, disconnect: () -> U
         filter = "All"
         searchOpen = false
     }
-    LazyVerticalGrid(GridCells.Adaptive(if (tv) 138.dp else 114.dp), state = grid,
+    LazyVerticalGrid(GridCells.Adaptive(if (tv) 138.dp else 108.dp), state = grid,
         modifier = Modifier.fillMaxSize().systemBarsPadding().imePadding(),
         contentPadding = PaddingValues(bottom = padding, start = padding, end = padding),
-        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column {
-                Row(Modifier.fillMaxWidth().padding(top = if (tv) 12.dp else 4.dp).heightIn(min = 60.dp),
+                Row(Modifier.fillMaxWidth().padding(top = if (tv) 8.dp else 6.dp).heightIn(min = if (tv) 58.dp else 64.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Image(painterResource(R.drawable.mark), null, Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)))
                     Column(Modifier.weight(1f).padding(start = 6.dp)) {
-                        Text("MovieStream", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                        Text("MovieStream", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, letterSpacing = (-0.4).sp)
                         if (name != "MovieStream") Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
                     }
@@ -278,7 +291,7 @@ private fun Catalog(api: Library, name: String, tv: Boolean, disconnect: () -> U
                             IconButton({ query = "" }) { Icon(Icons.Default.Close, "Clear search") }
                         }},
                         colors = TextFieldDefaults.colors(
-                            focusedContainerColor = scheme.surfaceContainerHigh, unfocusedContainerColor = scheme.surfaceContainerHigh,
+                            focusedContainerColor = scheme.surfaceContainerHigh, unfocusedContainerColor = scheme.surfaceContainer,
                             focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
                         keyboardOptions = KeyboardOptions(showKeyboardOnFocus = !tv),
                         singleLine = true, placeholder = { Text("Search movies, shows or genres", maxLines = 1) })
@@ -287,16 +300,21 @@ private fun Catalog(api: Library, name: String, tv: Boolean, disconnect: () -> U
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                 error?.let { Text(it, color = scheme.error) }
                 if (spotlight != null) {
-                    Box(Modifier.fillMaxWidth().height(223.dp).clip(RoundedCornerShape(18.dp))) {
+                    Box(Modifier.fillMaxWidth().padding(top = 6.dp).heightIn(min = 208.dp)
+                        .clip(RoundedCornerShape(16.dp)).background(scheme.surfaceContainer)) {
                         AsyncImage(api.base + spotlight.backdrop, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
-                        Box(Modifier.matchParentSize().background(Brush.horizontalGradient(listOf(ink, ink.copy(alpha=.65f), Color.Transparent))))
-                        Column(Modifier.align(Alignment.BottomStart).padding(24.dp).fillMaxWidth(.65f),
+                        Box(Modifier.matchParentSize().background(Brush.horizontalGradient(
+                            0f to ink.copy(alpha = .96f), .42f to ink.copy(alpha = .72f), .88f to Color.Transparent)))
+                        Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                            .42f to Color.Transparent, 1f to ink.copy(alpha = .58f))))
+                        Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 28.dp, vertical = 16.dp).fillMaxWidth(.62f),
                             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(spotlight.name, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(spotlight.subtitle, maxLines = 1, color = scheme.onSurfaceVariant)
+                            Text(spotlight.name, style = MaterialTheme.typography.headlineLarge,
+                                fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(spotlight.subtitle, maxLines = 1, style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
                             if (spotlight.overview.isNotBlank()) Text(spotlight.overview,
-                                style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = .88f),
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 if (spotlight.ready) Button({ play(spotlight) }, Modifier.highlight()) {
                                     Icon(Icons.Default.PlayArrow, null)
@@ -319,10 +337,10 @@ private fun Catalog(api: Library, name: String, tv: Boolean, disconnect: () -> U
         }
         if (continuing.isNotEmpty() && browse && !searchOpen) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SectionTitle("Continue watching")
                     LazyRow(state = resumeRow, horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        contentPadding = PaddingValues(vertical = 6.dp, horizontal = if (tv) 5.dp else 0.dp)) {
+                        contentPadding = PaddingValues(vertical = 5.dp, horizontal = if (tv) 5.dp else 0.dp)) {
                         items(continuing, key = { it.id }) { movie ->
                             Poster(movie, api, wide = true, tv, Modifier.width(if (tv) 208.dp else 240.dp),
                                 restore = returnTo == "continue:" + movie.id, restored = { returnTo = null }) {
@@ -366,7 +384,7 @@ private fun WatchFilters(filter: String, onChange: (String) -> Unit) {
 
 @Composable
 private fun SectionTitle(title: String) {
-    Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+    Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.35).sp)
 }
 
 @Composable
@@ -378,38 +396,46 @@ private fun Poster(m: Movie, api: Library, wide: Boolean, tv: Boolean, modifier:
         restored()
     }
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(if (tv) 12.dp else 16.dp)
+    val shape = if (tv) MaterialTheme.shapes.medium else MaterialTheme.shapes.large
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (tv && focused) 1.035f else 1f, label = "Card focus")
-    Column(modifier.focusRequester(focus).graphicsLayer { scaleX = scale; scaleY = scale }
-        .onFocusChanged { focused = it.hasFocus }.clip(shape)
-        .background(if (focused) colors.primaryContainer else colors.surfaceContainer)
-        .border(if (focused) 3.dp else 0.dp, if (focused) colors.primary else Color.Transparent, shape)
-        .clickable(onClick = select)) {
-        Box {
+    val container = if (focused) colors.primaryContainer else colors.surfaceContainer
+    val foreground = if (focused) colors.onPrimaryContainer else colors.onSurface
+    Card(onClick = select, shape = shape,
+        colors = CardDefaults.cardColors(containerColor = container, contentColor = foreground),
+        border = if (focused) BorderStroke(3.dp, colors.primary) else null,
+        modifier = modifier.focusRequester(focus).graphicsLayer { scaleX = scale; scaleY = scale }
+            .onFocusChanged { focused = it.hasFocus }) {
+        Box(Modifier.background(colors.surfaceContainerHigh)) {
             AsyncImage(api.base + (if (wide) m.backdrop else m.poster), null,
-                Modifier.fillMaxWidth().aspectRatio(if (wide) 1.78f else 0.67f),
+                Modifier.fillMaxWidth().aspectRatio(if (wide) 16f / 9f else 2f / 3f),
                 contentScale = ContentScale.Crop)
             if (wide && m.duration > 0) {
                 val remaining = ((m.duration - m.position) / 60).toInt().coerceAtLeast(1)
                 val label = if (remaining >= 60) "${remaining / 60}h ${remaining % 60}m left" else "$remaining min left"
-                Row(Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha=.86f))))
-                    .padding(start = 10.dp, top = 18.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(19.dp))
-                    Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium)
-                }
-                Box(Modifier.fillMaxWidth().height(4.dp).align(Alignment.BottomStart).background(Color.White.copy(alpha=.34f))) {
-                    Box(Modifier.fillMaxWidth((m.position / m.duration).toFloat().coerceIn(0f,1f)).fillMaxHeight().background(colors.primary))
+                Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .88f))))
+                    .padding(start = 12.dp, end = 12.dp, top = 24.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium)
+                    }
+                    Box(Modifier.fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = .32f), CircleShape)) {
+                        Box(Modifier.fillMaxWidth((m.position / m.duration).toFloat().coerceIn(0f, 1f))
+                            .fillMaxHeight().background(Color.White, CircleShape))
+                    }
                 }
             } else if (m.watched) {
                 Icon(Icons.Default.Check, "Watched", Modifier.align(Alignment.TopEnd).padding(8.dp)
                     .background(colors.primary, CircleShape).padding(4.dp).size(16.dp), tint = colors.onPrimary)
             }
         }
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+        Column(Modifier.padding(horizontal = if (wide) 14.dp else 10.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(m.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                style = if (wide) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold)
             val caption = when {
                 m.seriesId.isNotBlank() && !wide && m.first -> "Series"
                 m.label.isNotBlank() -> m.label
@@ -449,8 +475,8 @@ private fun Details(m: Movie, api: Library, movies: List<Movie>, inset: Dp, tv: 
     }
     val playFocus = remember { FocusRequester() }
     var focusOnOpen by remember { mutableStateOf(tv) }
-    LazyColumn(Modifier.systemBarsPadding(), contentPadding = PaddingValues(inset),
-               verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(Modifier.systemBarsPadding(), contentPadding = PaddingValues(horizontal = inset, vertical = 16.dp),
+               verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
             TextButton({ select(null) }, Modifier.highlight()) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, null)
@@ -459,13 +485,14 @@ private fun Details(m: Movie, api: Library, movies: List<Movie>, inset: Dp, tv: 
             }
         }
         item {
-            Box(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.extraLarge)) {
-                AsyncImage(api.base + m.backdrop, null,
-                    if (tv) Modifier.fillMaxWidth().height(208.dp) else Modifier.fillMaxWidth().aspectRatio(1.48f),
-                    contentScale = ContentScale.Crop)
-                Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(
-                    Color.Transparent, Color.Black.copy(alpha = .2f), Color.Black.copy(alpha = .9f)))))
-                Column(Modifier.align(Alignment.BottomStart).padding(if (tv) 24.dp else 18.dp)) {
+            Box(Modifier.fillMaxWidth().clip(if (tv) MaterialTheme.shapes.large else MaterialTheme.shapes.extraLarge)
+                .background(ink)) {
+                Spacer(if (tv) Modifier.height(220.dp) else Modifier.fillMaxWidth().heightIn(max = 420.dp).aspectRatio(1.48f))
+                AsyncImage(api.base + m.backdrop, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+                Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                    .15f to Color.Transparent, .58f to Color.Black.copy(alpha = .36f), 1f to Color.Black.copy(alpha = .94f))))
+                Column(Modifier.align(Alignment.BottomStart).padding(if (tv) 26.dp else 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(m.name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold,
                         color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(m.subtitle, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha=.88f))
@@ -477,7 +504,7 @@ private fun Details(m: Movie, api: Library, movies: List<Movie>, inset: Dp, tv: 
                 playFocus.requestFocus()
                 focusOnOpen = false
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Button({
                     error = null
                     if (m.ready) play(m) else pending = !pending
@@ -499,13 +526,13 @@ private fun Details(m: Movie, api: Library, movies: List<Movie>, inset: Dp, tv: 
                         } catch (_: Exception) { error = "Couldn’t update watch history." }
                     }
                 }, Modifier.highlight()) { Text(if (m.watched) "Mark Unwatched" else "Mark Watched") }
+                if (m.position > 0 && m.ready) TextButton({
+                    scope.launch {
+                        try { api.clear(m.id); play(m.copy(position = 0.0)) }
+                        catch (_: Exception) { error = "Couldn’t clear progress." }
+                    }
+                }, Modifier.highlight()) { Text("Start Over") }
             }
-            if (m.position > 0 && m.ready) TextButton({
-                scope.launch {
-                    try { api.clear(m.id); play(m.copy(position = 0.0)) }
-                    catch (_: Exception) { error = "Couldn’t clear progress." }
-                }
-            }, Modifier.highlight()) { Text("Start Over") }
             if (m.status in listOf("preparing", "queued")) Text("${m.status} · ${(m.progress * 100).toInt()}%")
             (error ?: m.error).takeIf { it.isNotBlank() }?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }

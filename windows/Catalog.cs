@@ -17,7 +17,7 @@ internal sealed partial class MovieWindow
     private static TextBlock Eyebrow(string text)
     {
         var label = Text(text, 12, Accent, true);
-        label.CharacterSpacing = 180;
+        label.CharacterSpacing = 105;
         return label;
     }
 
@@ -62,9 +62,9 @@ internal sealed partial class MovieWindow
         right.Children.Add(searchField);
         right.Children.Add(Tool("\uE72C", "Refresh library", () => _ = Run(Reload)));
         var toolbar = Row(filters, right);
-        toolbar.Padding = new Thickness(0, 12, 0, 12);
+        toolbar.Padding = new Thickness(0, 14, 0, 16);
         body.Children.Add(toolbar);
-        var content = Stack(false, 23);
+        var content = Stack(false, 28);
         content.Padding = new Thickness(0, 0, 0, 28);
         var scroll = catalogScroll = Scroll(content);
         Grid.SetRow(scroll, 1);
@@ -105,7 +105,7 @@ internal sealed partial class MovieWindow
             grid.Children.Add(Text(search != "" ? "Search results" :
                 titles.Any(m => m.Episode != null) ? "Movies & Shows" : "All Movies", 22, bold: true));
             if (titles.Length == 0) grid.Children.Add(Text("No titles match your search and watch status.", 15, Muted));
-            var posters = new Grid { ColumnSpacing = 16, RowSpacing = 20 };
+            var posters = new Grid { ColumnSpacing = 16, RowSpacing = 18 };
             int columns = 0;
             void Layout(double width)
             {
@@ -172,10 +172,10 @@ internal sealed partial class MovieWindow
 
     private Grid Featured(Movie movie, int count, Action<int> select)
     {
-        var hero = Artwork(library!.Link(movie.BackdropURL ?? movie.ThumbURL), 320, true, 8);
+        var hero = Artwork(library!.Link(movie.BackdropURL ?? movie.ThumbURL), 344, true);
         bool show = movie.GroupSeries(search, filter);
-        var info = Stack(false, 10);
-        info.Margin = new Thickness(34, 24, 34, 30);
+        var info = Stack(false, 8);
+        info.Margin = new Thickness(36, 24, 36, 32);
         info.HorizontalAlignment = HorizontalAlignment.Left;
         info.VerticalAlignment = VerticalAlignment.Bottom;
         info.MaxWidth = 500;
@@ -183,17 +183,18 @@ internal sealed partial class MovieWindow
         featured.Children.Add(Icon("\uE734", 14));
         featured.Children.Add(Text("Featured", 14, bold: true));
         info.Children.Add(featured);
-        info.Children.Add(Line(movie.Name, 36, bold: true));
+        info.Children.Add(Line(movie.Name, 40, bold: true));
         info.Children.Add(Line(show ? $"{movie.Episode!.Count} episodes" : movie.Details, 15, 0xD5DFEF));
         if (!show && !string.IsNullOrEmpty(movie.Overview))
         {
-            var overview = Text(movie.Overview, 15, 0xD0D9E5);
+            var overview = Text(movie.Overview, 15, 0xE2E6EC);
             overview.MaxLines = 2;
+            overview.LineHeight = 22;
             overview.TextTrimming = TextTrimming.CharacterEllipsis;
             info.Children.Add(overview);
         }
         var actions = Stack(true);
-        actions.Margin = new Thickness(0, 8, 0, 0);
+        actions.Margin = new Thickness(0, 12, 0, 0);
         if (!show && movie.Status == "ready")
             actions.Children.Add(Button(movie.Position > 0 ? "Resume" : "Play", () => Play(movie), "\uE768", true));
         actions.Children.Add(Button(show ? "View episodes" : "More info", () => Browse(movie), "\uE946", show));
@@ -202,11 +203,13 @@ internal sealed partial class MovieWindow
         if (count > 1)
         {
             var arrows = Arrows(direction => select(feature + direction));
-            arrows.Margin = new Thickness(24);
-            arrows.HorizontalAlignment = HorizontalAlignment.Right;
-            arrows.VerticalAlignment = VerticalAlignment.Bottom;
             arrows.Children.Insert(0, Text($"{feature + 1}  /  {count}", 13, 0xDDE6F2));
-            hero.Children.Add(arrows);
+            hero.Children.Add(new Border
+            {
+                Child = arrows, Margin = new Thickness(28), Padding = new Thickness(12, 4, 4, 4),
+                CornerRadius = new CornerRadius(8), Background = new SolidColorBrush(Windows.UI.Color.FromArgb(144, 0, 0, 0)),
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom
+            });
         }
         return hero;
     }
@@ -247,27 +250,33 @@ internal sealed partial class MovieWindow
 
     private Button Tile(Movie movie, bool wide)
     {
-        var card = Stack(false, 5);
+        var card = Stack(false, 3);
         bool series = !wide && movie.GroupSeries(search, filter);
         var image = Artwork(library!.Link((wide ? movie.BackdropURL : movie.PosterURL) ?? movie.ThumbURL),
-            wide ? 165 : 252, radius: 6);
-        image.Margin = new Thickness(0, 0, 0, 4);
+            wide ? 165 : 255, radius: 0);
+        // Keep a 2:3 poster as the flexible columns resize between breakpoints.
+        if (!wide) image.SizeChanged += (_, e) =>
+        {
+            if (e.NewSize.Width > 0 && e.NewSize.Width != e.PreviousSize.Width) image.Height = Math.Round(e.NewSize.Width * 1.5);
+        };
+        image.Margin = new Thickness(0, 0, 0, 7);
         if (!series && movie.Position > 0 && movie.Duration > 0)
         {
+            image.Children.Add(ArtworkFade());
             var meter = Meter(movie.Position / movie.Duration);
-            meter.Margin = new Thickness(12, 0, 12, 8);
+            meter.Margin = new Thickness(12, 0, 12, 12);
             meter.VerticalAlignment = VerticalAlignment.Bottom;
             image.Children.Add(meter);
         }
         card.Children.Add(image);
-        var name = Line(movie.Name, 14, bold: true);
-        name.Margin = new Thickness(10, 0, 10, 0);
+        var name = Line(movie.Name, wide ? 16 : 14, bold: true);
+        name.Margin = new Thickness(12, 0, 12, 0);
         card.Children.Add(name);
         string caption = series ? $"{movie.Episode!.Count} episodes" :
             Movie.Join(movie.Episode?.Label, movie.Status != "ready" ? movie.Preparation :
                 movie.Position > 0 ? movie.Remaining : movie.Watched ? "Watched" : movie.Year > 0 ? movie.Year.ToString() : "");
         var metadata = Line(caption, 12, Muted);
-        metadata.Margin = new Thickness(10, 0, 10, 10);
+        metadata.Margin = new Thickness(12, 0, 12, 12);
         card.Children.Add(metadata);
         var button = Button(movie.Name, () => { if (wide) Details(movie); else Browse(movie); });
         button.Padding = new Thickness(0);

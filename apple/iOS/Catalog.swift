@@ -3,6 +3,10 @@ import SwiftUI
 struct Catalog: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.scenePhase) private var phase
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var inset: CGFloat { sizeClass == .regular ? 20 : 16 }
+    private var landscapeWidth: CGFloat { sizeClass == .regular ? 320 : 252 }
     @State private var search = ""
     @State private var playing: Movie?
     @State private var filter = "All"
@@ -21,7 +25,7 @@ struct Catalog: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 18) {
+                LazyVStack(alignment: .leading, spacing: 14) {
                     if let error = model.loadError {
                         Label(error, systemImage: "wifi.exclamationmark").foregroundStyle(.orange)
                         Button("Try Again") { Task { await model.refresh() } }
@@ -31,39 +35,38 @@ struct Catalog: View {
                     if !continuing.isEmpty && search.isEmpty && filter == "All" {
                         Text("Continue Watching").font(.title2.bold())
                         ScrollView(.horizontal) {
-                            LazyHStack(spacing: 16) {
+                            LazyHStack(alignment: .top, spacing: 14) {
                                 ForEach(continuing) { m in
                                     NavigationLink(value: m.id) {
-                                        VStack(alignment: .leading) {
-                                            Artwork(movie: m, wide: true).frame(width: 244, height: 137)
-                                            ProgressView(value: m.watchedFraction ?? 0)
-                                            Text(m.title).font(.headline).lineLimit(1)
-                                            Text(m.timeLeft ?? "").foregroundStyle(.secondary)
-                                        }.frame(width: 244).contentShape(Rectangle())
+                                        VStack(alignment: .leading, spacing: 9) {
+                                            Artwork(movie: m, wide: true, progress: m.watchedFraction)
+                                                .aspectRatio(16/9, contentMode: .fit)
+                                            Caption(title: m.title, subtitle: m.timeLeft ?? "")
+                                        }.frame(width: landscapeWidth).contentShape(Rectangle())
                                     }.buttonStyle(.plain)
                                 }
                             }
-                        }.scrollIndicators(.hidden)
+                        }.contentMargins(.horizontal, inset, for: .scrollContent)
+                            .padding(.horizontal, -inset).scrollIndicators(.hidden).padding(.bottom, 14)
                     }
                     Text("Movies & Shows").font(.title2.bold())
                     Picker("Watch status", selection: $filter) {
                         ForEach(["All", "Unwatched", "Watched"], id: \.self) { Text($0) }
-                    }.labelsHidden().pickerStyle(.segmented).frame(maxWidth: 350)
+                    }.labelsHidden().pickerStyle(.segmented).frame(maxWidth: sizeClass == .regular ? 370 : .infinity).padding(.bottom, 4)
                     if model.isLoading && model.movies.isEmpty {
                         ProgressView()
                     } else if titles.isEmpty && model.loadError == nil {
                         ContentUnavailableView(search.isEmpty ? "No titles here" : "No results",
                                                systemImage: "film")
                     }
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 138, maximum: 215), spacing: 16)],
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 245 : 138), spacing: 14)],
                               alignment: .leading, spacing: 22) {
                         ForEach(titles) { m in
                             NavigationLink(value: m.id) {
-                                VStack(alignment: .leading, spacing: 6) {
+                                VStack(alignment: .leading, spacing: 9) {
                                     Artwork(movie: m).aspectRatio(2/3, contentMode: .fit)
-                                    Text(m.episode?.series ?? m.title).font(.headline).lineLimit(1)
-                                    Text(m.episode.map { filter == "All" && $0.first ? "\($0.count) episodes" : $0.label } ?? m.details)
-                                        .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                                    Caption(title: m.episode?.series ?? m.title,
+                                            subtitle: m.episode.map { filter == "All" && $0.first ? "\($0.count) episodes" : $0.label } ?? m.details)
                                 }.contentShape(Rectangle())
                             }.buttonStyle(.plain)
                         }
@@ -72,7 +75,7 @@ struct Catalog: View {
                         Text("Movie details and artwork from TMDB. This product is not endorsed or certified by TMDB.")
                             .foregroundStyle(.secondary).font(.caption)
                     }
-                }.padding(20)
+                }.padding(.horizontal, inset).padding(.top, 12).padding(.bottom, 28)
             }
             .navigationTitle(model.server?.name ?? "MovieStream")
             .searchable(text: $search, prompt: "Movies, shows or genres")
@@ -105,18 +108,43 @@ struct Catalog: View {
     }
 }
 
+private struct Caption: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let title: String
+    let subtitle: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(.subheadline.weight(.semibold))
+            Text(subtitle).font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+        }.lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+    }
+}
+
 private struct Artwork: View {
     @EnvironmentObject var model: AppModel
     let movie: Movie
     var wide = false
+    var progress: Double?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         let path = (wide ? movie.backdropURL : movie.posterURL) ?? movie.thumbURL
-        Rectangle().fill(.quaternary).overlay {
-            AsyncImage(url: model.api?.url(path)) { phase in
+        let shape = RoundedRectangle(cornerRadius: wide ? 16 : 12, style: .continuous)
+        Rectangle().fill(Color(uiColor: .secondarySystemBackground).gradient).overlay {
+            AsyncImage(url: model.api?.url(path),
+                       transaction: Transaction(animation: reduceMotion ? nil : .easeOut(duration: 0.22))) { phase in
                 if let image = phase.image { image.resizable().scaledToFill() }
-                else { Image(systemName: "film").font(.title).foregroundStyle(.secondary) }
+                else if phase.error != nil { Image(systemName: "film").font(.title).foregroundStyle(.secondary) }
             }
-        }.clipShape(.rect(cornerRadius: 12)).allowsHitTesting(false).accessibilityHidden(true)
+        }.clipped().accessibilityHidden(true)
+        .overlay(alignment: .bottom) {
+            if let progress {
+                ProgressView(value: progress).tint(.white).padding(12).padding(.top, 20)
+                    .background(LinearGradient(colors: [.clear, .black.opacity(0.74)], startPoint: .top, endPoint: .bottom))
+            }
+        }
+        .clipShape(shape).overlay(shape.strokeBorder(.white.opacity(0.14), lineWidth: 0.5))
+        .allowsHitTesting(false)
     }
 }
 
@@ -127,6 +155,7 @@ private struct Details: View {
     @State private var selected: String?
     @State private var pending = false
     @State private var error: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
     private var current: String { selected ?? id }
 
     var body: some View {
@@ -134,10 +163,11 @@ private struct Details: View {
             if let m = model.movie(current) {
                 VStack(alignment: .leading, spacing: 14) {
                     Artwork(movie: m, wide: true).aspectRatio(16/9, contentMode: .fit)
-                    Text(m.episode?.series ?? m.title).font(.largeTitle.bold())
-                    if let e = m.episode { Text(e.label).font(.headline) }
-                    Text(m.fullDetails).foregroundStyle(.secondary)
-                    if let overview = m.overview { Text(overview) }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(m.episode?.series ?? m.title).font(.largeTitle.bold())
+                        if let e = m.episode { Text(e.label).font(.headline) }
+                        Text(m.fullDetails).font(.footnote.weight(.medium)).foregroundStyle(.white.opacity(0.76))
+                    }.padding(.vertical, 4)
                     if m.status == .preparing || m.status == .queued {
                         ProgressView(value: m.progress)
                         Text(m.preparationStatus)
@@ -149,9 +179,10 @@ private struct Details: View {
                     } label: {
                         Label(m.status == .ready ? (m.resumePosition == nil ? "Play" : "Resume · \(formatTimestamp(m.position ?? 0))") :
                                 (pending ? "Cancel Autoplay" : "Play When Ready"), systemImage: pending ? "xmark" : "play.fill")
-                            .frame(maxWidth: .infinity)
-                    }.buttonStyle(.borderedProminent).controlSize(.large).accessibilityIdentifier("play-title")
-                    HStack {
+                            .font(.headline).frame(maxWidth: .infinity)
+                    }.movieButton(primary: true).controlSize(.large).accessibilityIdentifier("play-title")
+                    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
+                    layout {
                         if m.resumePosition != nil && m.status == .ready {
                             Button("Start Over") {
                                 model.clearProgress(m.id)
@@ -166,7 +197,10 @@ private struct Details: View {
                         if let trailer = m.trailer, let url = URL(string: "https://www.youtube.com/watch?v=\(trailer)") {
                             Link("Trailer", destination: url)
                         }
-                    }.buttonStyle(.bordered)
+                    }.movieButton().frame(maxWidth: .infinity)
+                    if let overview = m.overview, !overview.isEmpty {
+                        Text(overview).lineSpacing(4).foregroundStyle(.white.opacity(0.88)).padding(.top, 8)
+                    }
                     if let series = m.episode?.seriesID {
                         Text("Episodes").font(.title2.bold()).padding(.top)
                         ForEach(model.movies.filter { $0.episode?.seriesID == series }
@@ -175,12 +209,12 @@ private struct Details: View {
                                 pending = false; error = nil; selected = episode.id
                             } label: {
                                 HStack {
-                                    Text(episode.episode?.label ?? episode.title)
+                                    Text(episode.episode?.label ?? episode.title).font(.subheadline.weight(.semibold))
                                     Spacer()
                                     if episode.isWatched { Image(systemName: "checkmark") }
-                                    Text(episode.timeLeft ?? episode.details).foregroundStyle(.secondary)
-                                }.padding(10).background(episode.id == current ? Color.cyan.opacity(0.18) : .clear,
-                                                         in: .rect(cornerRadius: 8))
+                                    Text(episode.timeLeft ?? episode.details).font(.footnote).foregroundStyle(.secondary)
+                                }.padding(16).background(episode.id == current ? Color.cyan.opacity(0.16) : Color(uiColor: .secondarySystemBackground),
+                                                         in: .rect(cornerRadius: 16))
                             }.buttonStyle(.plain)
                         }
                     }

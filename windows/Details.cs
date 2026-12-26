@@ -14,21 +14,36 @@ internal sealed partial class MovieWindow
         void Previous() { if (series != null) Episodes(series); else Catalog(); }
         var panel = Panel(1180);
         panel.Children.Add(Button(series == null ? "Library" : series.Series, Previous, "\uE72B"));
-        var hero = Artwork(api.Link(movie.BackdropURL ?? movie.ThumbURL), 278, true, 8);
+        var hero = Artwork(api.Link(movie.BackdropURL ?? movie.ThumbURL), 304, true);
         var title = Stack(false, 10);
         title.VerticalAlignment = VerticalAlignment.Bottom;
         title.Margin = new Thickness(32);
         title.Children.Add(Eyebrow(movie.Episode?.Label ?? "MOVIE"));
-        title.Children.Add(Text(movie.Name, 32, bold: true));
+        var heading = Text(movie.Name, 40, bold: true);
+        heading.MaxLines = 2;
+        heading.TextTrimming = TextTrimming.CharacterEllipsis;
+        title.Children.Add(heading);
         title.Children.Add(Text(movie.Details, 16, 0xDDE6FA));
         hero.Children.Add(title);
         panel.Children.Add(hero);
-        if (!string.IsNullOrEmpty(movie.Tagline)) panel.Children.Add(Text(movie.Tagline, 18, Accent));
-        if (!string.IsNullOrEmpty(movie.Overview)) panel.Children.Add(Text(movie.Overview, 16, 0xD5DFEF));
         if (movie.Position > 0 && movie.Duration > 0)
-            panel.Children.Add(Row(Meter(movie.Position / movie.Duration), Text(movie.Remaining, 14, Muted)));
+        {
+            var progress = Row(Meter(movie.Position / movie.Duration), Text(movie.Remaining, 14, Muted));
+            progress.MaxWidth = 480;
+            progress.HorizontalAlignment = HorizontalAlignment.Left;
+            panel.Children.Add(progress);
+        }
         var controls = Stack();
         panel.Children.Add(controls);
+        if (!string.IsNullOrEmpty(movie.Tagline)) panel.Children.Add(Text(movie.Tagline, 18, Accent));
+        if (!string.IsNullOrEmpty(movie.Overview))
+        {
+            var overview = Text(movie.Overview, 16);
+            overview.LineHeight = 25;
+            overview.MaxWidth = 770;
+            overview.HorizontalAlignment = HorizontalAlignment.Left;
+            panel.Children.Add(overview);
+        }
         if (movie.Episode is { Count: > 1 } show && series == null)
             panel.Children.Add(Button("All episodes", () => Episodes(show), "\uE8FD"));
         if (!string.IsNullOrEmpty(movie.File))

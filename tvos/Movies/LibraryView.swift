@@ -26,6 +26,7 @@ private struct LibraryTitle: Identifiable, Hashable {
 struct LibraryView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var featuredIndex = 0
     @State private var playing: Movie?
     private enum Destination { case search }
@@ -48,7 +49,7 @@ struct LibraryView: View {
         }
         return NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 32) {
+                LazyVStack(alignment: .leading, spacing: 30) {
                     if titles.isEmpty {
                         header
                         emptyState
@@ -141,14 +142,14 @@ struct LibraryView: View {
             header
             Spacer(minLength: 0)
             Text(title.name)
-                .font(.system(size: 78, weight: .bold))
+                .font(.system(size: 82, weight: .bold)).tracking(-1.8)
                 .lineLimit(2).minimumScaleFactor(0.65)
                 .frame(maxWidth: 1120, alignment: .leading)
             if !details.isEmpty {
-                Text(details).font(.callout.weight(.medium)).lineLimit(1)
+                Text(details).font(.callout.weight(.semibold)).foregroundStyle(.white.opacity(0.94)).lineLimit(1)
             }
             if title.series == nil, let overview = movie.overview {
-                Text(overview).font(.callout).foregroundStyle(.white.opacity(0.84))
+                Text(overview).font(.callout).lineSpacing(4).foregroundStyle(.white.opacity(0.86))
                     .frame(maxWidth: 1000, alignment: .leading).lineLimit(2)
             }
             HStack(spacing: 36) {
@@ -171,9 +172,10 @@ struct LibraryView: View {
                     HStack(spacing: 12) {
                         ForEach(picks.indices, id: \.self) { i in
                             Capsule().fill(.white.opacity(i == index ? 1 : 0.4))
-                                .frame(width: i == index ? 38 : 12, height: 12)
+                                .frame(width: i == index ? 42 : 11, height: 11)
                         }
                     }
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: index)
                     .accessibilityLabel("Featured movie \(index + 1) of \(picks.count)")
                     Button { featuredIndex = (index + picks.count - 1) % picks.count } label: {
                         Image(systemName: "chevron.left").accessibilityLabel("Previous movie")
@@ -186,15 +188,12 @@ struct LibraryView: View {
             .padding(.top, 14)
             .focusSection()
         }
-        .frame(minHeight: 535)
-        .padding(.bottom, 28)
+        .frame(minHeight: 494)
+        .padding(.bottom, 20)
         .background {
             Artwork(primary: movie.backdropURL, fallback: movie.thumbURL, title: "")
                 .overlay {
-                    LinearGradient(colors: [.black.opacity(0.88), .clear], startPoint: .leading, endPoint: .trailing)
-                    LinearGradient(stops: [.init(color: .black.opacity(0.55), location: 0),
-                                           .init(color: .clear, location: 0.4),
-                                           .init(color: .black, location: 1)], startPoint: .top, endPoint: .bottom)
+                    BackdropShade()
                 }
                 .padding(.horizontal, -110).padding(.top, -95).padding(.bottom, -25)
         }
@@ -216,6 +215,22 @@ struct LibraryView: View {
         }
         .frame(maxWidth: 950, alignment: .leading)
         .padding(.top, 230)
+    }
+}
+
+struct BackdropShade: View {
+    var body: some View {
+        LinearGradient(stops: [
+            .init(color: .black.opacity(0.84), location: 0),
+            .init(color: .black.opacity(0.55), location: 0.35),
+            .init(color: .clear, location: 0.84)
+        ], startPoint: .leading, endPoint: .trailing)
+        LinearGradient(stops: [
+            .init(color: .black.opacity(0.64), location: 0),
+            .init(color: .clear, location: 0.35),
+            .init(color: .black.opacity(0.18), location: 0.56),
+            .init(color: .black, location: 1)
+        ], startPoint: .top, endPoint: .bottom)
     }
 }
 
@@ -262,14 +277,14 @@ private struct EpisodeList: View {
                                         title: "", width: 256, height: 144)
                                     .overlay(alignment: .bottom) {
                                         if let fraction = movie.watchedFraction {
-                                            ProgressBar(fraction: fraction).padding(10)
+                                            ProgressBar(fraction: fraction).onArtwork(inset: 10)
                                         }
                                     }
                                     .overlay(alignment: .topTrailing) { StatusBadge(movie: movie) }
                                     .clipShape(RoundedRectangle(cornerRadius: 12))
                                 VStack(alignment: .leading, spacing: 8) {
                                     Text(movie.episode?.label ?? movie.title).font(.headline).lineLimit(2)
-                                    Text(movie.timeLeft ?? movie.details).font(.caption).foregroundStyle(.secondary)
+                                    Text(movie.timeLeft ?? movie.details).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                 }
                                 Spacer()
                                 Image(systemName: "chevron.right")
@@ -307,7 +322,7 @@ private struct PosterRow: View {
                 LazyHStack(alignment: .top, spacing: 40) {
                     ForEach(titles) { PosterCard(title: $0) }
                 }
-                .padding(.vertical, 30)
+                .padding(.vertical, 22)
             }
             .scrollClipDisabled()
         }
@@ -322,10 +337,10 @@ struct WideRow: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.title3.bold())
             ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: 48) {
+                LazyHStack(alignment: .top, spacing: 40) {
                     ForEach(movies) { WideCard(movie: $0) }
                 }
-                .padding(.vertical, 30)
+                .padding(.vertical, 22)
             }
             .scrollClipDisabled()
         }
@@ -355,7 +370,7 @@ private struct PosterCard: View {
                         width: Self.width, height: Self.height, showsTitle: true)
                     .overlay(alignment: .bottom) {
                         if title.series == nil, let fraction = movie.watchedFraction {
-                            ProgressBar(fraction: fraction).padding(12)
+                            ProgressBar(fraction: fraction).onArtwork(inset: 14)
                         }
                     }
                     .overlay(alignment: .topTrailing) { if title.series == nil { StatusBadge(movie: movie) } }
@@ -363,9 +378,9 @@ private struct PosterCard: View {
             .buttonStyle(.card)
             .accessibilityLabel(title.summary.map { "\(title.name), \($0)" } ?? movie.cardLabel)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title.name).font(.caption).lineLimit(1)
-                Text(title.summary ?? movie.timeLeft ?? movie.details).font(.caption2).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title.name).font(.caption.weight(.semibold)).lineLimit(1)
+                Text(title.summary ?? movie.timeLeft ?? movie.details).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
             }
             .frame(width: Self.width, alignment: .leading)
         }
@@ -374,8 +389,8 @@ private struct PosterCard: View {
 
 /// A wide picture, for Continue Watching: shows how much is left.
 struct WideCard: View {
-    static let width: CGFloat = 490
-    static let height: CGFloat = 276
+    static let width: CGFloat = 448
+    static let height: CGFloat = 252
 
     let movie: Movie
 
@@ -386,7 +401,7 @@ struct WideCard: View {
                         width: Self.width, height: Self.height, showsTitle: false)
                     .overlay(alignment: .bottom) {
                         if let fraction = movie.watchedFraction {
-                            ProgressBar(fraction: fraction).padding(14)
+                            ProgressBar(fraction: fraction).onArtwork(inset: 18)
                         }
                     }
                     .overlay(alignment: .topTrailing) { StatusBadge(movie: movie) }
@@ -394,9 +409,9 @@ struct WideCard: View {
             .buttonStyle(.card)
             .accessibilityLabel(movie.cardLabel)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(movie.title).font(.callout).lineLimit(1)
-                Text(movie.timeLeft ?? movie.details).font(.caption).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(movie.title).font(.callout.weight(.semibold)).lineLimit(1)
+                Text(movie.timeLeft ?? movie.details).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             .frame(width: Self.width, alignment: .leading)
         }
@@ -415,9 +430,11 @@ struct StatusBadge: View {
         }
         if let symbol {
             Image(systemName: symbol)
-                .font(.callout.bold())
-                .padding(10)
-                .background(.black.opacity(0.6), in: Circle())
+                .font(.caption.bold())
+                .frame(width: 50, height: 50)
+                .foregroundStyle(.white)
+                .background(.black.opacity(0.72), in: Circle())
+                .overlay(Circle().strokeBorder(.white.opacity(0.2)))
                 .padding(12)
         }
     }
@@ -434,6 +451,8 @@ struct Artwork: View {
     var showsTitle = false
 
     @EnvironmentObject private var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var fade: Transaction { Transaction(animation: reduceMotion ? nil : .easeOut(duration: 0.25)) }
 
     var body: some View {
         // A fixed-size base with the pictures as overlays: a filling picture can't then make
@@ -442,7 +461,7 @@ struct Artwork: View {
             .frame(width: width, height: height)
             .frame(maxWidth: width == nil ? .infinity : nil, maxHeight: height == nil ? .infinity : nil)
             .overlay {
-                AsyncImage(url: primary.flatMap { model.api?.url($0) }) { phase in
+                AsyncImage(url: primary.flatMap { model.api?.url($0) }, transaction: fade) { phase in
                     if let image = phase.image {
                         filling(image)
                     } else if primary != nil, phase.error == nil {
@@ -456,7 +475,7 @@ struct Artwork: View {
     }
 
     private var frame: some View {
-        AsyncImage(url: model.api?.url(fallback)) { phase in
+        AsyncImage(url: model.api?.url(fallback), transaction: fade) { phase in
             ZStack(alignment: .bottomLeading) {
                 if let image = phase.image {
                     filling(image)
@@ -484,6 +503,11 @@ struct Artwork: View {
 
 struct ProgressBar: View {
     let fraction: Double
+
+    func onArtwork(inset: CGFloat) -> some View {
+        padding(inset).padding(.top, 44)
+            .background(LinearGradient(colors: [.clear, .black.opacity(0.68)], startPoint: .top, endPoint: .bottom))
+    }
 
     var body: some View {
         GeometryReader { geo in
