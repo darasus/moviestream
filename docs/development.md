@@ -117,7 +117,7 @@ Use **Re-run failed jobs** on the failed run to retry. For a fresh build of the 
 
 ### Android and Windows
 
-Keep a secure offline backup of the original Android signing key. Supply a Base64-encoded PKCS#12 keystore with alias `moviestream` in `ANDROID_KEYSTORE_BASE64` and its password in `ANDROID_KEYSTORE_PASSWORD`. Replacing the key prevents existing installations from upgrading. The APK checks GitHub Releases and verifies the version, size and digest before handing installation to Android. Approve the system prompt on phones, tablets or TVs. Distribute this APK directly. The AAB is a separate artifact for store submission.
+Keep a secure offline backup of the original Android signing key. Supply a Base64-encoded PKCS#12 keystore with alias `moviestream` in `ANDROID_KEYSTORE_BASE64` and its password in `ANDROID_KEYSTORE_PASSWORD`. Replacing the key prevents existing installations from upgrading. The APK checks GitHub Releases and verifies the version, size and digest before handing installation to Android. Approve the system prompt on phones, tablets or TVs. Distribute this APK directly. Build the website APK with `assembleDirectRelease`. Use `bundlePlayRelease` for the Google Play AAB covering phones, tablets and Android TV. Only the direct flavor compiles the GitHub updater, its file provider and the package installation permission. Google Play manages updates for the Play flavor.
 
 Use the Windows Setup.exe asset for installation. Velopack reads `releases.win.json` and downloads the matching full package from the latest GitHub release when the user chooses **Update and restart**.
 

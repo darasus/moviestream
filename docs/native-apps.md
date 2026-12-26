@@ -49,11 +49,11 @@ Open `android/` in Android Studio or use the Gradle wrapper with JDK 21, Android
 
 ```sh
 cd android
-./gradlew testDebugUnitTest lintDebug assembleDebug bundleDebug
-adb -s DEVICE_SERIAL install -r app/build/outputs/apk/debug/app-debug.apk
+./gradlew testDirectDebugUnitTest testPlayDebugUnitTest lintDirectDebug lintPlayDebug assembleDebug bundlePlayDebug
+adb -s DEVICE_SERIAL install -r app/build/outputs/apk/play/debug/app-play-debug.apk
 ```
 
-One APK exposes both the standard launcher and Android TV Leanback launcher. On a TV, use the D-pad and Select to connect, open a series, choose an episode and play. Back returns to the library. To test progress across devices, play for at least 15 seconds, exit playback, and refresh the library on the second device. The debug APK and AAB are for development only.
+Both the Google Play bundle and the direct APK expose both the standard launcher and Android TV Leanback launcher. On a TV, use the D-pad and Select to connect, open a series, choose an episode and play. Back returns to the library. To test progress across devices, play for at least 15 seconds, exit playback, and refresh the library on the second device. The debug APK and AAB are for development only.
 
 ## Windows
 
