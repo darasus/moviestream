@@ -9,12 +9,10 @@
 /* Begin PBXBuildFile section */
 		01A6E8BD8171AB36DB9DEBCD /* ClientUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C734A306AEBA3970C8096FF /* ClientUITests.swift */; };
 		0E40307A11CAE5D47EF40FBA /* PlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4999B3F68646F436F4EF611 /* PlayerView.swift */; };
-		2467C910489E59E475D887BF /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 20E8818E0266B4C21478FAE6 /* Assets.xcassets */; };
 		3DCB9C56864DACA52BAC277E /* StreamLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5E0380015EF14C5C43346C4 /* StreamLoader.swift */; };
 		41C8C027284FDF8C181733BA /* LibraryFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8F8762A2F363F2F7C7357D0 /* LibraryFiles.swift */; };
 		4CF1A8A02CEB4EDB08493523 /* Model.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6328286498A2CD05D638E9A1 /* Model.swift */; };
 		521BEE2E352C6C5D1FD6F617 /* Catalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 165778017F33EF9A39BED2F9 /* Catalog.swift */; };
-		6EF9730A83C4BA35CEA5BE91 /* MovieStream.icns in Resources */ = {isa = PBXBuildFile; fileRef = FC20C69B85286AA17CE2D63E /* MovieStream.icns */; };
 		83D8E53AF2E1810A153E8FCC /* PlaybackSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A3B35C8630BC1A556514A8B /* PlaybackSession.swift */; };
 		86C49E83F7E06035F6B6523C /* mark.png in Resources */ = {isa = PBXBuildFile; fileRef = E0695B806BCCA8EF4E7DCEE5 /* mark.png */; };
 		915F8A4BB44850B53D48C32A /* Updates.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5EE6492A46649BB33379511 /* Updates.swift */; };
@@ -26,10 +24,12 @@
 		AF95816E06C0642A324867ED /* MacRoot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8831899E1660DDF1B7CA5272 /* MacRoot.swift */; };
 		B428077116BCB3AC1887F4AA /* MovieStreamApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D3CD67A382193A497330285 /* MovieStreamApp.swift */; };
 		C29ABE694555026BBA1E8898 /* MovieStreamApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0A984EF216E37A888C76B2D /* MovieStreamApp.swift */; };
+		C6C7BA2A97A5EF79C71AD66B /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 21FEB2C6D92D26F98C2CCD8B /* AppIcon.icon */; };
 		CB19321124B337AC469B14A4 /* horizon.jpg in Resources */ = {isa = PBXBuildFile; fileRef = B87E5EBAFE00785FDA78798A /* horizon.jpg */; };
 		CF533DD1CDF6E60833D4012C /* Catalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3644170ED73DF2C66677D7CB /* Catalog.swift */; };
 		D7F8F8804AF7E1F33E551122 /* mark.png in Resources */ = {isa = PBXBuildFile; fileRef = E0695B806BCCA8EF4E7DCEE5 /* mark.png */; };
 		D966C6F29DE041952C8539A4 /* Connection.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAE0227920897E82064F59F4 /* Connection.swift */; };
+		DBBF197C0D3BE2B17223CF10 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 21FEB2C6D92D26F98C2CCD8B /* AppIcon.icon */; };
 		E571E3E4437B3DFCA6BE15B7 /* PlaybackSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A3B35C8630BC1A556514A8B /* PlaybackSession.swift */; };
 		EF4B9E5613EA7AB8FF73FE80 /* Model.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6328286498A2CD05D638E9A1 /* Model.swift */; };
 		EF717D8C2FFA80A7DC8D7A07 /* Stores.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FFAFC67B5528A91789CE786 /* Stores.swift */; };
@@ -53,7 +53,7 @@
 		165778017F33EF9A39BED2F9 /* Catalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Catalog.swift; sourceTree = "<group>"; };
 		18B8EB98F4DFF8CEEC049DD9 /* MacPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPlayer.swift; sourceTree = "<group>"; };
 		1CC5915D8320104966C9DE5A /* iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = iOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		20E8818E0266B4C21478FAE6 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		21FEB2C6D92D26F98C2CCD8B /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		3644170ED73DF2C66677D7CB /* Catalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Catalog.swift; sourceTree = "<group>"; };
 		4A3B35C8630BC1A556514A8B /* PlaybackSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackSession.swift; sourceTree = "<group>"; };
 		4F4F7AA6B24B9F1515FC5683 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -74,7 +74,6 @@
 		F4999B3F68646F436F4EF611 /* PlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerView.swift; sourceTree = "<group>"; };
 		FAE0227920897E82064F59F4 /* Connection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Connection.swift; sourceTree = "<group>"; };
 		FB372F2F98CFBABD441ACEE6 /* ClientUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = ClientUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		FC20C69B85286AA17CE2D63E /* MovieStream.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = MovieStream.icns; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -97,9 +96,9 @@
 		1BDC7BA4668A60F710FB94D0 = {
 			isa = PBXGroup;
 			children = (
+				21FEB2C6D92D26F98C2CCD8B /* AppIcon.icon */,
 				D1524418029AE7168A40D922 /* assets */,
 				76D08CF6F627C071DFAD78FE /* desktop */,
-				4EBFEA3069A2AD8D0DD2E62D /* icon */,
 				7846213FDB408F2F0B15E9B0 /* iOS */,
 				D84DA0B850FEA3E2133FB280 /* Mac */,
 				26CD53FA46D0D27B67A36455 /* Movies */,
@@ -121,15 +120,6 @@
 			);
 			name = Movies;
 			path = ../tvos/Movies;
-			sourceTree = "<group>";
-		};
-		4EBFEA3069A2AD8D0DD2E62D /* icon */ = {
-			isa = PBXGroup;
-			children = (
-				FC20C69B85286AA17CE2D63E /* MovieStream.icns */,
-			);
-			name = icon;
-			path = ../desktop/icon;
 			sourceTree = "<group>";
 		};
 		6A0874D9F37807EF38629441 /* MovieStreamMark.imageset */ = {
@@ -163,7 +153,6 @@
 		7846213FDB408F2F0B15E9B0 /* iOS */ = {
 			isa = PBXGroup;
 			children = (
-				20E8818E0266B4C21478FAE6 /* Assets.xcassets */,
 				165778017F33EF9A39BED2F9 /* Catalog.swift */,
 				C2AEDAFEC683846BBF4181B2 /* Info.plist */,
 				5D3CD67A382193A497330285 /* MovieStreamApp.swift */,
@@ -294,7 +283,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				6EF9730A83C4BA35CEA5BE91 /* MovieStream.icns in Resources */,
+				DBBF197C0D3BE2B17223CF10 /* AppIcon.icon in Resources */,
 				FAC5DF1411C28860E74CD1C0 /* horizon.jpg in Resources */,
 				D7F8F8804AF7E1F33E551122 /* mark.png in Resources */,
 			);
@@ -304,7 +293,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				2467C910489E59E475D887BF /* Assets.xcassets in Resources */,
+				C6C7BA2A97A5EF79C71AD66B /* AppIcon.icon in Resources */,
 				CB19321124B337AC469B14A4 /* horizon.jpg in Resources */,
 				86C49E83F7E06035F6B6523C /* mark.png in Resources */,
 			);
