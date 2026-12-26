@@ -31,6 +31,9 @@ internal sealed class LibraryHost : IDisposable
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
             ArgumentList = { "-stop-with-stdin", "-report-ready", "-advertise=false", folder }
         };
+        var metadataKey = ""; // release metadata key
+        if (metadataKey.Length > 0 && !info.Environment.ContainsKey("TMDB_TOKEN"))
+            info.Environment["TMDB_TOKEN"] = metadataKey;
         var process = Process.Start(info) ?? throw new IOException("Unable to start MovieStream.");
         child = process;
         process.ErrorDataReceived += (_, e) => { if (e.Data is string text) Append(text); };

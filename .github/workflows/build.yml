@@ -86,6 +86,11 @@ jobs:
       - name: Package preview
         if: needs.plan.outputs.publish != 'true'
         run: ./bundle.sh
+      - name: Include release metadata lookup in the Mac client
+        if: needs.plan.outputs.publish == 'true'
+        env:
+          TMDB_TOKEN: ${{ secrets.TMDB_TOKEN }}
+        run: python3 ../scripts/release-metadata.py mac
       - name: Sign, notarize and verify MovieStream.dmg
         if: needs.plan.outputs.publish == 'true'
         env:
@@ -210,6 +215,11 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Test Windows catalog, paths and companion file operations
         run: dotnet run --project tests/Windows -c Release
+      - name: Include release metadata lookup in the Windows client
+        if: needs.plan.outputs.publish == 'true'
+        env:
+          TMDB_TOKEN: ${{ secrets.TMDB_TOKEN }}
+        run: python scripts/release-metadata.py windows
       - name: Publish self-contained WinUI build
         run: |
           dotnet publish windows/MovieStream.csproj -c Release -r win-x64 -o build/windows -p:Version=$env:MOVIESTREAM_VERSION
@@ -262,12 +272,18 @@ jobs:
             Write-Host '::notice::Windows preview is unsigned. No Authenticode signature will be advertised.'
           }
           "signed=$env:SIGN_WINDOWS" >> $env:GITHUB_OUTPUT
+      - name: Install Windows hosting prerequisites
+        run: |
+          choco install ffmpeg --yes --no-progress
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-Command ffmpeg, ffprobe -ErrorAction Stop
       - name: Test Windows startup and shutdown from the packaged update
         run: |
           $package = Get-Item "dist/MovieStream-$env:MOVIESTREAM_VERSION-full.nupkg"
           $check = Join-Path $env:RUNNER_TEMP 'windows-launch'
           [System.IO.Compression.ZipFile]::ExtractToDirectory($package.FullName, $check)
           ./scripts/test-windows-launch.ps1 -Executable (Join-Path $check 'lib/app/MovieStream.exe')
+          python scripts/test-license.py (Join-Path $check 'lib/app/moviestream-server.exe')
       - uses: actions/upload-artifact@v5
         with:
           name: moviestream-windows
@@ -426,6 +442,8 @@ jobs:
             *) echo "::error::Missing Windows signature verification result"; exit 1 ;;
           esac
           cat > ../notes.md <<EOF
+          **Desktop licensing** — New and existing users start a 14-day trial on first launch of the licensed server. A [US\$9.99 one-time license](https://getmoviestream.com/license.html) covers five simultaneous devices including the host, phones and TVs. While sharing a folder, open Settings → Manage License. Activation and periodic checks require internet access.
+
           * **Mac** — Install MovieStream.dmg once. The signed, notarized app checks for updates and installs them on quit or restart.
           * **iPhone, iPad and Apple TV** — Open MovieStream TV in TestFlight with your tester account.
           * **Android and Android TV** — Install MovieStream.apk. Approve future updates in the app.

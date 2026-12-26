@@ -7,18 +7,17 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
-import zipfile
 
 
-RELEASE = "https://github.com/darasus/moviestream/releases/download/v0.8.1"
-# Pin the archive, including the Windows update package containing the companion.
+RELEASE = "https://github.com/darasus/moviestream/releases/download/server-0.8.4"
+# Pin the independently published companion archives for each desktop target.
 PACKAGES = {
     "arm64": ("moviestream-darwin-arm64.tar.gz",
-              "3cf0c03bddc98f8e46d02ca985024b4a95482631aa4b57f6ad302a10d1b089bb"),
+              "9166ffbdcb62850ac17150e8e46cad01b1f50d65d78da1a9872d3a731109525c"),
     "x86_64": ("moviestream-darwin-amd64.tar.gz",
-               "9cd35a0c38957435b71d63e682a6652722d2ac30a44729a014df8721e722c034"),
-    "windows-x64": ("MovieStream-0.8.1-full.nupkg",
-                    "bd71cf9f4ed785f98577d9d13ad45019c37ac33f69057989373a955d8f9c9f97"),
+               "4dc49d125d96315e18886fedab26a8073887fc5aba916e8851653465bb6a30bd"),
+    "windows-x64": ("moviestream-windows-amd64.tar.gz",
+                    "dbf90223c509749d9815a6d3a268a5c9a7e33508a865e4a490422f8f44a0e4b4"),
 }
 
 
@@ -56,12 +55,9 @@ def install(target, output):
         shutil.copyfile(override, output)
     else:
         archive = package(target)
-        if target == "windows-x64":
-            with zipfile.ZipFile(archive) as z, z.open("lib/app/moviestream-server.exe") as src:
-                output.write_bytes(src.read())
-        else:
-            with tarfile.open(archive) as tar:
-                output.write_bytes(tar.extractfile("moviestream").read())
+        member = "moviestream-server.exe" if target == "windows-x64" else "moviestream"
+        with tarfile.open(archive) as tar:
+            output.write_bytes(tar.extractfile(member).read())
     output.chmod(0o755)
 
 

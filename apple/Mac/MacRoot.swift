@@ -137,6 +137,13 @@ struct MacSettings: View {
                         }
                     }.disabled(host.busy != nil)
                 }
+                if host.running {
+                    Section("Library License") {
+                        Text("14-day trial · US$9.99 once for up to five devices, including this Mac.")
+                            .foregroundStyle(.secondary)
+                        Button("Manage License") { host.manageLicense() }
+                    }
+                }
                 Section("Movies Folder") {
                     Text(host.folder?.path ?? "No folder chosen").textSelection(.enabled)
                     HStack {
@@ -269,6 +276,7 @@ struct WindowHeader<Controls: View>: View {
             if let name = model.server?.name {
                 Menu {
                     Button("Open in Browser") { host.openBrowser() }
+                    if host.running { Button("Manage License") { host.manageLicense() } }
                     Button("Refresh Library") {
                         Task {
                             do { try await host.refreshFiles() } catch { host.show(error) }
