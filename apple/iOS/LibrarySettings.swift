@@ -74,7 +74,17 @@ struct LibrarySettings: View {
         .navigationBarTitleDisplayMode(.large)
         .toolbar(.visible, for: .navigationBar)
         .sheet(isPresented: $choosingServer) {
-            Connect().presentationDragIndicator(.visible)
+            Connect()
+                .presentationDragIndicator(.visible)
+                .safeAreaInset(edge: .top, alignment: .trailing) {
+                    Button { choosingServer = false } label: {
+                        Image(systemName: "xmark").font(.headline)
+                            .frame(width: 44, height: 44).contentShape(Circle())
+                    }
+                    .buttonStyle(.plain).movieGlass(shape: Circle())
+                    .accessibilityLabel("Cancel server switch")
+                    .padding([.top, .trailing], 16)
+                }
         }
         .task(id: refreshing) {
             guard refreshing else { return }

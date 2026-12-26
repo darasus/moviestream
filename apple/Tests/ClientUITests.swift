@@ -69,7 +69,7 @@ final class ClientUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["MovieStream QA"].waitForExistence(timeout: 5))
         app.buttons["Switch Server"].tap()
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        app.swipeDown()
+        app.buttons["Cancel server switch"].tap()
         XCTAssertTrue(field.waitForNonExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts["MovieStream QA"].exists)
         XCTAssertTrue(app.buttons["Disconnect"].exists)
