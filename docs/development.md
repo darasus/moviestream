@@ -168,4 +168,4 @@ The script checks the key with Apple and stores `ASC_KEY_P8`, `ASC_KEY_ID` and `
 
 ### TMDB
 
-The server handles metadata lookup. To override its key, set `TMDB_TOKEN` in the host process environment at runtime. App builds do not need a TMDB secret.
+The server handles metadata lookup. To override its key, set `TMDB_TOKEN` in the host process environment at runtime. Local builds need no metadata key. During publishing the desktop clients compile in the same distributable read-only TMDB key previously bundled in the server. As with all client-side configuration, this is recoverable. Keep Stripe and licensing secrets exclusively on the website backend.

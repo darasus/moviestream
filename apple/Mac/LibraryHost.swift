@@ -160,6 +160,11 @@ final class LibraryHost: ObservableObject {
         process.arguments = args + [folder.path]
         var env = environment
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:" + (env["PATH"] ?? "/usr/bin:/bin")
+        // The release build supplies the same distributable metadata key as earlier servers.
+        let metadataKey = "" // release metadata key
+        if !metadataKey.isEmpty, env["TMDB_TOKEN"] == nil, environment["MOVIESTREAM_SERVER"] == nil {
+            env["TMDB_TOKEN"] = metadataKey
+        }
         process.environment = env
         let control = Pipe(), output = Pipe(), diagnostics = Pipe()
         process.standardInput = control
@@ -254,6 +259,11 @@ final class LibraryHost: ObservableObject {
         if child != nil { await stop() }
         else { player.closeAll(); await player.flush() }
         await updater.installIfReady()
+    }
+
+    func manageLicense() {
+        guard let local else { return }
+        NSWorkspace.shared.open(local.base.appendingPathComponent("license"))
     }
 
     func openBrowser() {

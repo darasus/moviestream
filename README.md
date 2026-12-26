@@ -27,6 +27,8 @@ Search with <kbd>⌘</kbd> + <kbd>F</kbd> on Mac or <kbd>Ctrl</kbd> + <kbd>F</kb
 
 ## Install
 
+Starting with 0.8.4, sharing a library on Mac or Windows starts a 14-day trial, including when you upgrade. After that, a [US$9.99 one-time license](https://getmoviestream.com/license.html) covers five devices at a time, including the host and any phones, computers or TVs watching. Open **Settings → Manage License** on the host while sharing. Activation and periodic license checks need internet access. Videos and viewing history stay on your server.
+
 1. **Prepare your Mac.** On an Apple Silicon Mac, install FFmpeg with `brew install ffmpeg`.
 2. **Share a folder.** Open [MovieStream.dmg](https://github.com/darasus/moviestream/releases/latest/download/MovieStream.dmg), drag MovieStream to Applications, then launch it and choose your movies folder. Allow incoming connections if macOS asks.
 3. **Choose a screen.** You can close the MovieStream window and keep streaming. Leave your Mac running and connected to the network.
@@ -94,7 +96,7 @@ Open Settings to review storage, copy the server log or check for updates. Insta
 
 ## Run the server
 
-The Mac and Windows apps include the server. To run it separately on macOS or Linux, install FFmpeg and ffprobe. Download the `moviestream-*.tar.gz` archive for your OS and CPU from [v0.8.1](https://github.com/darasus/moviestream/releases/tag/v0.8.1), verify it against that release’s `SHA256SUMS`, then extract it and run `./moviestream ~/Movies`.
+The Mac and Windows apps include the server. To run it separately on macOS or Linux, install FFmpeg and ffprobe. Download the `moviestream-*.tar.gz` archive for your OS and CPU from [server 0.8.4](https://github.com/darasus/moviestream/releases/tag/server-0.8.4), verify it against that release’s `SHA256SUMS`, then extract it and run `./moviestream ~/Movies`.
 
 Open [localhost:8765](http://localhost:8765) on that computer or use the network address printed in the terminal on another device.
 

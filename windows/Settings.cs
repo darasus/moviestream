@@ -64,6 +64,13 @@ internal sealed partial class MovieWindow
             resume.Toggled += (_, _) => { prefs.ResumeSharing = resume.IsOn; SavePreferences(); };
             share.Children.Add(resume);
         }
+        if (host.Running && library != null && library.Base.IsLoopback)
+        {
+            var license = Group("Library license");
+            var manage = new Uri(library.Base, "/license");
+            license.Children.Add(Text("14-day trial · US$9.99 once for up to five devices, including this PC.", 13, Muted));
+            license.Children.Add(Button("Manage license", () => Shell(manage.AbsoluteUri)));
+        }
         var folder = Group("Movies folder");
         folder.Children.Add(Text(prefs.Folder ?? "No folder selected", 14, Muted));
         var choices = Stack(true);
