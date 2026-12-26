@@ -54,7 +54,7 @@ internal sealed partial class MovieWindow : Window
         var mark = new Image
         {
             Width = 21, Height = 21,
-            Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(Path.Combine(AppContext.BaseDirectory, "mark.png")))
+            Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage { UriSource = new Uri(Path.Combine(AppContext.BaseDirectory, "mark.png")) }
         };
         title.Children.Add(mark);
         title.Children.Add(Text("MovieStream", 13, bold: true));
@@ -64,8 +64,8 @@ internal sealed partial class MovieWindow : Window
         commands.VerticalAlignment = VerticalAlignment.Center;
         var header = Row(drag, commands);
         header.Height = 48;
-        page.Background = (Brush)Application.Current.Resources["LayerFillColorDefaultBrush"];
-        page.BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"];
+        page.Background = ThemeBrush("LayerFillColorDefaultBrush", 0x272727);
+        page.BorderBrush = ThemeBrush("CardStrokeColorDefaultBrush", 0x424242);
         page.BorderThickness = new Thickness(1, 1, 1, 0);
         page.CornerRadius = new CornerRadius(8, 8, 0, 0);
         page.Margin = new Thickness(8, 0, 8, 0);
@@ -183,7 +183,7 @@ internal sealed partial class MovieWindow : Window
             var sharing = Stack(true, 7);
             sharing.VerticalAlignment = VerticalAlignment.Center;
             var live = Icon("\uEC05", 14);
-            live.Foreground = (Brush)Application.Current.Resources["SystemFillColorSuccessBrush"];
+            live.Foreground = ThemeBrush("SystemFillColorSuccessBrush", 0x6CCB5F);
             sharing.Children.Add(live);
             sharing.Children.Add(Text("Sharing", 12));
             commands.Children.Add(sharing);

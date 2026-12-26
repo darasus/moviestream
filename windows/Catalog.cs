@@ -273,8 +273,8 @@ internal sealed partial class MovieWindow
         button.Padding = new Thickness(0);
         button.CornerRadius = new CornerRadius(8);
         button.BorderThickness = new Thickness(1);
-        button.Background = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"];
-        button.BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"];
+        button.Background = ThemeBrush("CardBackgroundFillColorDefaultBrush", Card);
+        button.BorderBrush = ThemeBrush("CardStrokeColorDefaultBrush", 0x424242);
         button.HorizontalAlignment = HorizontalAlignment.Stretch;
         button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         button.Content = card;

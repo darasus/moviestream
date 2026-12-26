@@ -17,8 +17,8 @@ internal sealed partial class MovieWindow
 
     private static Border Section(UIElement child) => new()
     {
-        Background = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"],
-        BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
+        Background = ThemeBrush("CardBackgroundFillColorDefaultBrush", Card),
+        BorderBrush = ThemeBrush("CardStrokeColorDefaultBrush", 0x424242),
         BorderThickness = new Thickness(1), Padding = new Thickness(18), CornerRadius = new CornerRadius(8), Child = child
     };
 

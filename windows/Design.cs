@@ -12,6 +12,10 @@ internal sealed partial class MovieWindow
     private static SolidColorBrush Ink(uint hex) => new(Rgb(hex));
     private const uint Surface = 0x202020, Card = 0x323232, Accent = 0x9CCBFF, Muted = 0xC5C5C5;
 
+    // Theme dictionaries can be unavailable before the first window attaches to the XAML tree.
+    private static Brush ThemeBrush(string key, uint fallback) =>
+        Application.Current.Resources.TryGetValue(key, out var value) && value is Brush brush ? brush : Ink(fallback);
+
     private static TextBlock Text(string text, double size = 14, uint color = 0xFFFFFF, bool bold = false) => new()
     {
         Text = text, FontSize = size, Foreground = Ink(color),
@@ -45,7 +49,7 @@ internal sealed partial class MovieWindow
 
     private static FontIcon Icon(string glyph, double size = 16) => new()
     {
-        Glyph = glyph, FontSize = size, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets")
+        Glyph = glyph, FontSize = size
     };
 
     private Button ActionButton(string title, Func<Task> action, string? glyph = null, bool primary = false)
@@ -60,7 +64,13 @@ internal sealed partial class MovieWindow
         }
         if (primary)
         {
-            button.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
+            if (Application.Current.Resources.TryGetValue("AccentButtonStyle", out var accent) && accent is Style style)
+                button.Style = style;
+            else
+            {
+                button.Background = Ink(Accent);
+                button.Foreground = Ink(Surface);
+            }
         }
         AutomationProperties.SetName(button, title);
         button.Click += async (_, _) =>
@@ -79,7 +89,8 @@ internal sealed partial class MovieWindow
     {
         var button = Button(title, action);
         button.Content = Icon(glyph);
-        button.Style = (Style)Application.Current.Resources["SubtleButtonStyle"];
+        if (Application.Current.Resources.TryGetValue("SubtleButtonStyle", out var subtle) && subtle is Style style)
+            button.Style = style;
         button.Padding = new Thickness(8);
         button.MinWidth = button.MinHeight = 32;
         ToolTipService.SetToolTip(button, title);
@@ -113,7 +124,7 @@ internal sealed partial class MovieWindow
             Background = new SolidColorBrush(Color.FromArgb(120, 166, 183, 197)) };
         track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(fraction, GridUnitType.Star) });
         track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - fraction, GridUnitType.Star) });
-        track.Children.Add(new Border { Background = (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"], CornerRadius = new CornerRadius(2) });
+        track.Children.Add(new Border { Background = ThemeBrush("AccentFillColorDefaultBrush", Accent), CornerRadius = new CornerRadius(2) });
         return track;
     }
 
