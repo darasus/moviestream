@@ -10,16 +10,16 @@ internal sealed partial class MovieWindow
 {
     private static Color Rgb(uint hex) => Color.FromArgb(255, (byte)(hex >> 16), (byte)(hex >> 8), (byte)hex);
     private static SolidColorBrush Ink(uint hex) => new(Rgb(hex));
-    private const uint Surface = 0x10151E, Card = 0x1B2230, Accent = 0x70D9FF, Muted = 0xB0BACA;
+    private const uint Surface = 0x202020, Card = 0x323232, Accent = 0x9CCBFF, Muted = 0xC5C5C5;
 
-    private static TextBlock Text(string text, double size = 14, uint color = 0xF5F8FE, bool bold = false) => new()
+    private static TextBlock Text(string text, double size = 14, uint color = 0xFFFFFF, bool bold = false) => new()
     {
         Text = text, FontSize = size, Foreground = Ink(color),
         FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
         TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
     };
 
-    private static TextBlock Line(string value, double size = 14, uint color = 0xF5F8FE, bool bold = false)
+    private static TextBlock Line(string value, double size = 14, uint color = 0xFFFFFF, bool bold = false)
     {
         var line = Text(value, size, color, bold);
         line.TextWrapping = TextWrapping.NoWrap;
@@ -45,12 +45,12 @@ internal sealed partial class MovieWindow
 
     private static FontIcon Icon(string glyph, double size = 16) => new()
     {
-        Glyph = glyph, FontSize = size
+        Glyph = glyph, FontSize = size, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets")
     };
 
     private Button ActionButton(string title, Func<Task> action, string? glyph = null, bool primary = false)
     {
-        var button = new Button { Content = title, CornerRadius = new CornerRadius(7), Padding = new Thickness(14, 8, 14, 8) };
+        var button = new Button { Content = title, CornerRadius = new CornerRadius(4), Padding = new Thickness(14, 6, 14, 6) };
         if (glyph != null)
         {
             var label = Stack(true, 8);
@@ -60,13 +60,7 @@ internal sealed partial class MovieWindow
         }
         if (primary)
         {
-            button.Background = Ink(Accent);
-            button.Foreground = Ink(0x072331);
-            button.Resources["ButtonBackgroundPointerOver"] = Ink(0xA1E7FF);
-            button.Resources["ButtonBackgroundPressed"] = Ink(0x53BFEA);
-            button.Resources["ButtonForegroundPointerOver"] = Ink(0x072331);
-            button.Resources["ButtonForegroundPressed"] = Ink(0x072331);
-            button.FontWeight = FontWeights.SemiBold;
+            button.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
         }
         AutomationProperties.SetName(button, title);
         button.Click += async (_, _) =>
@@ -85,12 +79,14 @@ internal sealed partial class MovieWindow
     {
         var button = Button(title, action);
         button.Content = Icon(glyph);
-        button.Padding = new Thickness(10);
+        button.Style = (Style)Application.Current.Resources["SubtleButtonStyle"];
+        button.Padding = new Thickness(8);
+        button.MinWidth = button.MinHeight = 32;
         ToolTipService.SetToolTip(button, title);
         return button;
     }
 
-    private static Grid Artwork(Uri uri, double height, bool shade = false, int radius = 12)
+    private static Grid Artwork(Uri uri, double height, bool shade = false, int radius = 8)
     {
         var grid = new Grid { Height = height, CornerRadius = new CornerRadius(radius), Background = Ink(Card) };
         var source = new BitmapImage { DecodePixelWidth = shade ? 1800 : 550, UriSource = uri };
@@ -113,11 +109,11 @@ internal sealed partial class MovieWindow
     private static Grid Meter(double fraction)
     {
         fraction = Math.Clamp(fraction, 0, 1);
-        var track = new Grid { Height = 5, CornerRadius = new CornerRadius(3),
+        var track = new Grid { Height = 4, CornerRadius = new CornerRadius(2),
             Background = new SolidColorBrush(Color.FromArgb(120, 166, 183, 197)) };
         track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(fraction, GridUnitType.Star) });
         track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - fraction, GridUnitType.Star) });
-        track.Children.Add(new Border { Background = Ink(Accent), CornerRadius = new CornerRadius(3) });
+        track.Children.Add(new Border { Background = (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"], CornerRadius = new CornerRadius(2) });
         return track;
     }
 

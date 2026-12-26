@@ -42,18 +42,27 @@ internal sealed partial class MovieWindow
     private void Catalog()
     {
         if (library == null) return;
-        var body = new Grid { Padding = new Thickness(30, 0, 30, 0), MaxWidth = 1650 };
+        var body = new Grid { Padding = new Thickness(24, 0, 24, 0), MaxWidth = 1650 };
         body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         body.RowDefinitions.Add(new RowDefinition());
-        var filters = Stack(true, 5);
+        var filters = new SelectorBar { VerticalAlignment = VerticalAlignment.Center };
+        AutomationProperties.SetName(filters, "Watch status");
         var right = Stack(true, 10);
-        var query = searchBox = new TextBox { Width = 260, PlaceholderText = "Search title, file or genre", Text = search,
-            VerticalAlignment = VerticalAlignment.Center, CornerRadius = new CornerRadius(8) };
+        var query = searchBox = new TextBox { Width = 238, PlaceholderText = "Search title, file or genre", Text = search,
+            VerticalAlignment = VerticalAlignment.Center, CornerRadius = new CornerRadius(4) };
         AutomationProperties.SetName(query, "Search library");
-        right.Children.Add(query);
+        var searchField = new Grid();
+        query.Padding = new Thickness(34, 5, 6, 5);
+        var searchIcon = Icon("\uE721", 14);
+        searchIcon.HorizontalAlignment = HorizontalAlignment.Left;
+        searchIcon.Margin = new Thickness(12, 0, 0, 0);
+        searchIcon.IsHitTestVisible = false;
+        searchField.Children.Add(query);
+        searchField.Children.Add(searchIcon);
+        right.Children.Add(searchField);
         right.Children.Add(Tool("\uE72C", "Refresh library", () => _ = Run(Reload)));
         var toolbar = Row(filters, right);
-        toolbar.Padding = new Thickness(0, 14, 0, 16);
+        toolbar.Padding = new Thickness(0, 12, 0, 12);
         body.Children.Add(toolbar);
         var content = Stack(false, 23);
         content.Padding = new Thickness(0, 0, 0, 28);
@@ -123,17 +132,18 @@ internal sealed partial class MovieWindow
             content.Children.Add(Text("Movie details and artwork from TMDB. This product is not endorsed or certified by TMDB.", 12, Muted));
         }
 
-        void Filters()
+        foreach (var name in new[] { "All", "Unwatched", "In Progress", "Watched" })
         {
-            filters.Children.Clear();
-            foreach (var name in new[] { "All", "Unwatched", "In Progress", "Watched" })
-            {
-                var b = Button(name, () => { filter = name; Filters(); Render(true); }, primary: filter == name);
-                if (filter != name) { b.Background = new SolidColorBrush(Colors.Transparent); b.BorderThickness = new Thickness(0); }
-                filters.Children.Add(b);
-            }
+            var tab = new SelectorBarItem { Text = name };
+            filters.Items.Add(tab);
+            if (filter == name) filters.SelectedItem = tab;
         }
-        Filters();
+        filters.SelectionChanged += (_, _) =>
+        {
+            if (filters.SelectedItem is not { } item || filter == item.Text) return;
+            filter = item.Text;
+            Render(true);
+        };
         query.TextChanged += (_, _) => { search = query.Text.Trim(); Render(true); };
         Render(false);
         var offset = scrollOffset;
@@ -162,15 +172,18 @@ internal sealed partial class MovieWindow
 
     private Grid Featured(Movie movie, int count, Action<int> select)
     {
-        var hero = Artwork(library!.Link(movie.BackdropURL ?? movie.ThumbURL), 320, true, 16);
+        var hero = Artwork(library!.Link(movie.BackdropURL ?? movie.ThumbURL), 320, true, 8);
         bool show = movie.GroupSeries(search, filter);
         var info = Stack(false, 10);
         info.Margin = new Thickness(34, 24, 34, 30);
         info.HorizontalAlignment = HorizontalAlignment.Left;
         info.VerticalAlignment = VerticalAlignment.Bottom;
         info.MaxWidth = 500;
-        info.Children.Add(Eyebrow("FEATURED"));
-        info.Children.Add(Line(movie.Name, 38, bold: true));
+        var featured = Stack(true, 7);
+        featured.Children.Add(Icon("\uE734", 14));
+        featured.Children.Add(Text("Featured", 14, bold: true));
+        info.Children.Add(featured);
+        info.Children.Add(Line(movie.Name, 36, bold: true));
         info.Children.Add(Line(show ? $"{movie.Episode!.Count} episodes" : movie.Details, 15, 0xD5DFEF));
         if (!show && !string.IsNullOrEmpty(movie.Overview))
         {
@@ -237,7 +250,7 @@ internal sealed partial class MovieWindow
         var card = Stack(false, 5);
         bool series = !wide && movie.GroupSeries(search, filter);
         var image = Artwork(library!.Link((wide ? movie.BackdropURL : movie.PosterURL) ?? movie.ThumbURL),
-            wide ? 165 : 252, radius: 10);
+            wide ? 165 : 252, radius: 6);
         image.Margin = new Thickness(0, 0, 0, 4);
         if (!series && movie.Position > 0 && movie.Duration > 0)
         {
@@ -247,15 +260,21 @@ internal sealed partial class MovieWindow
             image.Children.Add(meter);
         }
         card.Children.Add(image);
-        card.Children.Add(Line(movie.Name, 16, bold: true));
+        var name = Line(movie.Name, 14, bold: true);
+        name.Margin = new Thickness(10, 0, 10, 0);
+        card.Children.Add(name);
         string caption = series ? $"{movie.Episode!.Count} episodes" :
             Movie.Join(movie.Episode?.Label, movie.Status != "ready" ? movie.Preparation :
                 movie.Position > 0 ? movie.Remaining : movie.Watched ? "Watched" : movie.Year > 0 ? movie.Year.ToString() : "");
-        card.Children.Add(Line(caption, 13, Muted));
+        var metadata = Line(caption, 12, Muted);
+        metadata.Margin = new Thickness(10, 0, 10, 10);
+        card.Children.Add(metadata);
         var button = Button(movie.Name, () => { if (wide) Details(movie); else Browse(movie); });
         button.Padding = new Thickness(0);
-        button.BorderThickness = new Thickness(0);
-        button.Background = new SolidColorBrush(Colors.Transparent);
+        button.CornerRadius = new CornerRadius(8);
+        button.BorderThickness = new Thickness(1);
+        button.Background = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"];
+        button.BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"];
         button.HorizontalAlignment = HorizontalAlignment.Stretch;
         button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         button.Content = card;

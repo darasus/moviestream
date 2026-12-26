@@ -4,50 +4,31 @@ import Network
 struct MacRoot: View {
     @EnvironmentObject var host: LibraryHost
     @EnvironmentObject var model: AppModel
-    @EnvironmentObject var updater: Updater
     @State private var remote = false
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Image(systemName: "play.fill").foregroundStyle(.cyan)
-                Text("MovieStream").font(.title3.bold())
-                if let name = model.server?.name {
-                    Divider().frame(height: 16)
-                    Text(name).foregroundStyle(.secondary).lineLimit(1)
-                }
-                Spacer()
-                if updater.ready != nil {
-                    Button("Restart to Update") { updater.restart() }.buttonStyle(.borderedProminent)
-                }
-                if host.running {
-                    Label("Sharing", systemImage: "antenna.radiowaves.left.and.right")
-                        .foregroundStyle(.mint)
-                }
-                if model.server != nil {
-                    Button { host.openBrowser() } label: { Image(systemName: "safari") }.help("Open in Browser")
-                }
-                Button { host.settings.toggle() } label: {
-                    Image(systemName: host.settings ? "xmark" : "gearshape")
-                }.help(host.settings ? "Close Settings" : "Settings")
+            if host.settings {
+                MacSettings().padding(.top, 62)
+            } else if let server = model.server {
+                MacCatalog().id(server)
+            } else {
+                welcome.overlay(alignment: .top) { WindowHeader { EmptyView() } }
             }
-            .padding(.leading, 86).padding(.trailing, 22).frame(height: 52).background(TitleBar()).background(.ultraThinMaterial)
+        }
+        .overlay(alignment: .top) {
+            if host.settings { WindowHeader { EmptyView() } }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             if let error = host.error ?? model.loadError {
                 HStack {
                     Label(error, systemImage: "exclamationmark.triangle")
                     Spacer()
                     if host.error != nil { Button("Dismiss") { host.error = nil } }
-                }.padding(12).background(.orange.opacity(0.18))
-            }
-            if host.settings {
-                MacSettings()
-            } else if let server = model.server {
-                MacCatalog().id(server)
-            } else {
-                welcome
+                }.padding(.horizontal, 22).padding(.vertical, 10).background(.orange.opacity(0.18))
             }
         }
-        .background(Color(red: 0.035, green: 0.048, blue: 0.075))
+        .background(Color.cinema)
         .frame(minWidth: 820, maxWidth: .infinity, minHeight: 520, maxHeight: .infinity)
         .ignoresSafeArea()
         .sheet(isPresented: $remote) { RemotePicker() }
@@ -77,13 +58,13 @@ struct MacRoot: View {
                     HStack {
                         Button(host.folder == nil ? "Choose Folder…" : "Start Sharing") {
                             if host.folder == nil { host.chooseFolder() } else { host.start() }
-                        }.buttonStyle(.borderedProminent)
-                        Button("Connect to Server…") { remote = true }
+                        }.movieAction(primary: true)
+                        Button("Connect to Server…") { remote = true }.movieAction()
                     }.controlSize(.large)
                     Text("Anyone on your network can watch while sharing is on. Use a trusted network.")
                         .foregroundStyle(.secondary)
                 }
-            }.frame(maxWidth: 475, alignment: .leading).padding(56)
+            }.padding(.top, 50).frame(maxWidth: 475, alignment: .leading).padding(56)
         }
     }
 }
@@ -240,4 +221,81 @@ private struct TitleBar: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSView { DragView() }
     func updateNSView(_ view: NSView, context: Context) {}
+}
+
+extension Color {
+    static let cinema = Color(red: 0.035, green: 0.038, blue: 0.052)
+}
+
+// Keep the native material responsive to accessibility and window activation.
+extension View {
+    @ViewBuilder func movieGlass() -> some View {
+        if #available(macOS 26, *) {
+            glassEffect(.regular, in: Capsule())
+        } else {
+            background(.regularMaterial, in: Capsule())
+        }
+    }
+
+    @ViewBuilder func movieAction(primary: Bool = false) -> some View {
+        if #available(macOS 26, *) {
+            if primary { buttonStyle(.glassProminent).tint(.white).foregroundStyle(.black) }
+            else { buttonStyle(.glass).buttonBorderShape(.capsule) }
+        } else if primary {
+            buttonStyle(.borderedProminent)
+        } else {
+            buttonStyle(.bordered)
+        }
+    }
+}
+
+struct WindowHeader<Controls: View>: View {
+    @EnvironmentObject private var host: LibraryHost
+    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var updater: Updater
+    @ViewBuilder let controls: () -> Controls
+
+    var body: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 6) {
+                Image(nsImage: NSImage(named: "mark") ?? NSApp.applicationIconImage).resizable().frame(width: 29, height: 29).accessibilityHidden(true)
+                Text("MovieStream").font(.system(size: 20, weight: .bold)).tracking(-0.7)
+            }.fixedSize().shadow(radius: 5)
+            Spacer(minLength: 4)
+            if updater.ready != nil {
+                Button("Restart to Update") { updater.restart() }.movieAction(primary: true)
+            }
+            controls()
+            if let name = model.server?.name {
+                Menu {
+                    Button("Open in Browser") { host.openBrowser() }
+                    Button("Refresh Library") {
+                        Task {
+                            do { try await host.refreshFiles() } catch { host.show(error) }
+                        }
+                    }
+                    Divider()
+                    Button("Sharing Settings…") { host.settings = true }
+                } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: host.running ? "antenna.radiowaves.left.and.right" : "desktopcomputer")
+                        Text(name).lineLimit(1).truncationMode(.middle)
+                        Image(systemName: "chevron.down").font(.caption.bold())
+                    }.padding(.horizontal, 13).frame(height: 34).contentShape(Capsule())
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 182).frame(height: 34).movieGlass().help(host.running ? "Sharing · " + name : name)
+            }
+            Button { host.settings.toggle() } label: {
+                Image(systemName: host.settings ? "xmark" : "gearshape")
+                    .font(.system(size: 16)).frame(width: 23, height: 23)
+            }.movieAction().help(host.settings ? "Close Settings" : "Settings")
+        }
+        .padding(.leading, 86).padding(.trailing, 22).frame(height: 62)
+        .background(TitleBar())
+        .background(alignment: .top) {
+            LinearGradient(colors: [.black.opacity(0.68), .clear], startPoint: .top, endPoint: .bottom)
+                .frame(height: 100).allowsHitTesting(false)
+        }
+    }
 }

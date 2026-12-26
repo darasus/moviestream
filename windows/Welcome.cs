@@ -46,8 +46,8 @@ internal sealed partial class MovieWindow
         form.Margin = new Thickness(66, 42, 0, 42);
         form.HorizontalAlignment = HorizontalAlignment.Left;
         form.VerticalAlignment = VerticalAlignment.Center;
-        form.Children.Add(Eyebrow("MOVIESTREAM   /   HOME CINEMA"));
-        form.Children.Add(Text("Your home cinema", 44, bold: true));
+        form.Children.Add(Icon("\uE8B2", 28));
+        form.Children.Add(Text("Your home cinema", 40, bold: true));
         form.Children.Add(Text("Play on this PC or share your movie collection with phones, TVs and tablets on your home network.", 17, 0xD5DFEF));
         var actions = Stack(true);
         if (prefs.Folder is string folder)

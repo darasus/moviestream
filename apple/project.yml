@@ -59,6 +59,8 @@ targets:
       Release: ../desktop/Version.xcconfig
     sources:
       - Mac
+      - path: ../tvos/Movies/Assets.xcassets/MovieStreamMark.imageset/mark.png
+        buildPhase: resources
       - path: ../desktop/icon/MovieStream.icns
         buildPhase: resources
     settings:

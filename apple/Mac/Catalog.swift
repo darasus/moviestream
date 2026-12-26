@@ -64,13 +64,14 @@ struct MacCatalog: View {
     @State private var filter = WatchFilter.all
     @State private var feature = 0
     @FocusState private var searching: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
             if let id = selected, let movie = model.movie(id) {
                 MacDetails(movie: movie) { selected = nil }.id(id)
             } else if let id = series, model.movies.contains(where: { $0.episode?.seriesID == id }) {
-                episodes(id)
+                episodes(id).padding(.top, 62)
             } else if model.movies.isEmpty {
                 VStack(spacing: 16) {
                     if model.isLoading { ProgressView() }
@@ -80,6 +81,11 @@ struct MacCatalog: View {
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 library
+            }
+        }
+        .overlay(alignment: .top) {
+            WindowHeader {
+                if selected == nil && series == nil && !model.movies.isEmpty { tools }
             }
         }
         .onChange(of: host.find) { _ in
@@ -102,97 +108,137 @@ struct MacCatalog: View {
         let continuing = model.movies.filter { $0.resumePosition != nil }
             .sorted { ($0.watchedAt ?? 0) > ($1.watchedAt ?? 0) }.map { LibraryTitle(movie: $0) }
         return GeometryReader { geo in
-            let inset = min(40, max(20, geo.size.width * 0.028))
-            let columns = max(1, Int((geo.size.width - 2 * inset + 20) / 175))
-            let width = min(260, (geo.size.width - 2 * inset + 20) / CGFloat(columns) - 20)
-            VStack(spacing: 0) {
-                HStack(spacing: 16) {
-                    Picker("Watch status", selection: $filter) {
-                        ForEach(WatchFilter.allCases, id: \.self) { Text($0.rawValue) }
-                    }.labelsHidden().pickerStyle(.segmented).frame(maxWidth: 400)
-                    Spacer()
-                    HStack {
-                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                        TextField("Title, file name or genre", text: $query).textFieldStyle(.plain)
-                            .focused($searching).onSubmit { searching = false }
-                        if !query.isEmpty {
-                            Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain)
-                        }
-                    }.padding(8).frame(width: 250).background(.thinMaterial, in: Capsule())
-                    Button {
-                        Task {
-                            do { try await host.refreshFiles() } catch { host.show(error) }
-                        }
-                    } label: { Image(systemName: "arrow.clockwise") }.help("Refresh Library")
-                }.padding(.horizontal, inset).padding(.vertical, 12)
-                ScrollView(.vertical) {
+            let inset = min(60, max(28, geo.size.width * 0.039))
+            let columns = max(1, Int((geo.size.width - 2 * inset + 18) / 176))
+            let width = min(260, (geo.size.width - 2 * inset + 18) / CGFloat(columns) - 18)
+            ScrollView(.vertical) {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if browsing && !titles.isEmpty {
+                        spotlight(titles, size: geo.size, inset: inset)
+                    }
                     LazyVStack(alignment: .leading, spacing: 26) {
-                        if browsing && !titles.isEmpty {
-                            spotlight(titles, height: min(515, max(286, geo.size.height * 0.46)))
-                            if !continuing.isEmpty {
-                                Rail(title: "Continue Watching", items: continuing, width: 310, wide: true, open: open)
-                            }
-                            if titles.count > 8 {
-                                Rail(title: "Recently Added", items: Array(recent.prefix(12)), width: width,
-                                     wide: false, open: open)
-                            }
+                        if browsing && !continuing.isEmpty {
+                            Rail(title: "Continue Watching", items: continuing,
+                                 width: min(390, max(252, geo.size.width * 0.26)), wide: true, open: open)
                         }
-                        Text(query.isEmpty ? (titles.contains { $0.series != nil } ? "Movies & Shows" : "All Movies") : "Search Results")
-                            .font(.title2.bold())
-                        if titles.isEmpty { Text("No titles match your search and watch status.").foregroundStyle(.secondary) }
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 20), count: columns),
-                                  alignment: .leading, spacing: 22) {
-                            ForEach(titles) { item in
-                                MovieCard(item: item, wide: false) { open(item) }
+                        if browsing && titles.count > 8 {
+                            Rail(title: "Recently Added", items: Array(recent.prefix(12)), width: width,
+                                 wide: false, open: open)
+                        }
+                        VStack(alignment: .leading, spacing: 14) {
+                            HStack {
+                                Text(!query.isEmpty ? "Search Results" : filter != .all ? filter.rawValue :
+                                     titles.contains { $0.series != nil } ? "Movies & Shows" : "All Movies")
+                                    .font(.system(size: 23, weight: .bold)).tracking(-0.5)
+                                if !browsing {
+                                    Spacer()
+                                    Button("Clear Filters") { query = ""; filter = .all }.movieAction()
+                                }
+                            }
+                            if titles.isEmpty { Text("No titles match your search and watch status.").foregroundStyle(.secondary) }
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 18), count: columns),
+                                      alignment: .leading, spacing: 22) {
+                                ForEach(titles) { item in
+                                    MovieCard(item: item, wide: false) { open(item) }
+                                }
                             }
                         }
                         Text("Movie details and artwork from TMDB. This product is not endorsed or certified by TMDB.")
                             .foregroundStyle(.secondary).font(.caption)
-                    }.padding(.horizontal, inset).padding(.bottom, 36)
-                }.id(query + ":" + filter.rawValue)
-            }
+                    }.padding(.horizontal, inset).padding(.bottom, 36).padding(.top, browsing ? 0 : 84)
+                }
+            }.id(query + ":" + filter.rawValue)
         }
     }
 
-    private func spotlight(_ titles: [LibraryTitle], height: CGFloat) -> some View {
+    private var tools: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.9))
+            TextField("Search", text: $query).textFieldStyle(.plain)
+                .focused($searching).onSubmit { searching = false }
+                .onExitCommand { query = ""; searching = false }
+                .help("Search titles, file names and genres (⌘F)")
+            if !query.isEmpty {
+                Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.plain).help("Clear Search")
+            }
+            Divider().frame(height: 17)
+            Menu {
+                Picker("Watch status", selection: $filter) {
+                    ForEach(WatchFilter.allCases, id: \.self) { Text($0.rawValue) }
+                }.pickerStyle(.inline)
+            } label: {
+                Image(systemName: filter == .all ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                    .font(.system(size: 16)).foregroundStyle(filter == .all ? Color.white : .cyan)
+            }.menuIndicator(.hidden).menuStyle(.borderlessButton).fixedSize().help("Filter by watch status")
+        }.padding(.horizontal, 13).frame(minWidth: 120, maxWidth: searching ? 320 : 218)
+            .frame(height: 34).movieGlass()
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: searching)
+    }
+
+    private func spotlight(_ titles: [LibraryTitle], size: CGSize, inset: CGFloat) -> some View {
         let picks = titles.sorted { a, b in
             if (a.movie.status == .ready) != (b.movie.status == .ready) { return a.movie.status == .ready }
             if (a.movie.backdropURL == nil) != (b.movie.backdropURL == nil) { return a.movie.backdropURL != nil }
             return a.added > b.added
         }.prefix(5)
-        let item = picks[feature % picks.count]
+        let index = feature % picks.count
+        let item = picks[index]
         let movie = item.movie
-        return MacArtwork(movie: movie, wide: true).frame(height: height)
-            .overlay(LinearGradient(colors: [.black.opacity(0.90), .black.opacity(0.5), .clear],
-                                    startPoint: .leading, endPoint: .trailing))
-            .overlay(alignment: .bottomLeading) {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("FEATURED").font(.caption.bold()).tracking(3).foregroundStyle(.cyan)
-                    Text(item.name).font(.system(size: 38, weight: .bold, design: .rounded)).lineLimit(2)
-                    Text(item.series == nil ? movie.fullDetails : item.subtitle).lineLimit(1)
-                    if let overview = movie.overview, item.series == nil, height > 335 {
-                        Text(overview).lineLimit(2).foregroundStyle(.white.opacity(0.8))
+        let height = min(640, max(306, size.height * 0.565))
+        return ZStack(alignment: .bottomLeading) {
+            MacArtwork(movie: movie, wide: true)
+                .id(item.id).transition(.opacity)
+                .overlay(LinearGradient(colors: [.black.opacity(0.77), .black.opacity(0.39), .clear],
+                                        startPoint: .leading, endPoint: .trailing))
+                .overlay(LinearGradient(stops: [.init(color: .clear, location: 0.28),
+                                                .init(color: Color.cinema.opacity(0.33), location: 0.65),
+                                                .init(color: .cinema, location: 1)],
+                                        startPoint: .top, endPoint: .bottom))
+            VStack(alignment: .leading, spacing: 11) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(item.name).font(.system(size: min(65, size.width * 0.046), weight: .bold))
+                        .tracking(-1.6).lineLimit(height < 380 ? 1 : 2).minimumScaleFactor(0.65)
+                    Text(item.series == nil ? movie.fullDetails : item.subtitle).font(.headline).lineLimit(1)
+                    if let overview = movie.overview, !overview.isEmpty, item.series == nil, height > 335 {
+                        Text(overview).font(.system(size: 15)).lineSpacing(2).lineLimit(2)
+                            .foregroundStyle(.white.opacity(0.82)).frame(maxWidth: 510, alignment: .leading)
                     }
-                    HStack {
-                        if item.series == nil, movie.status == .ready, let api = model.api {
-                            Button { host.player.play(movie, api: api) } label: {
-                                Label(movie.resumePosition != nil ? "Resume" : "Play", systemImage: "play.fill")
-                            }.buttonStyle(.borderedProminent)
+                }.frame(maxWidth: size.width * 0.63, alignment: .leading).id(item.id)
+                HStack(spacing: 12) {
+                    if item.series == nil, movie.status == .ready, let api = model.api {
+                        Button { host.player.play(movie, api: api) } label: {
+                            Label(movie.resumePosition != nil ? "Resume" : "Play", systemImage: "play.fill")
+                                .font(.headline).padding(.horizontal, 13).padding(.vertical, 4)
+                        }.movieAction(primary: true)
+                    }
+                    Button { open(item) } label: {
+                        Label(item.series == nil ? "More Info" : "Episodes",
+                              systemImage: item.series == nil ? "info.circle" : "list.bullet")
+                            .font(.headline).padding(.horizontal, 10).padding(.vertical, 4)
+                    }.movieAction()
+                    Spacer()
+                    if picks.count > 1 {
+                        HStack(spacing: 6) {
+                            ForEach(picks.indices, id: \.self) { i in
+                                Button { feature = i } label: {
+                                    Capsule().fill(.white.opacity(index == i ? 1 : 0.42))
+                                        .frame(width: index == i ? 22 : 6, height: 6)
+                                        .frame(height: 24).contentShape(Rectangle())
+                                }.buttonStyle(.plain).accessibilityLabel("Show " + picks[i].name)
+                            }
+                        }.padding(.trailing, 5)
+                        ForEach([-1, 1], id: \.self) { delta in
+                            Button { feature = (index + picks.count + delta) % picks.count } label: {
+                                Image(systemName: delta < 0 ? "chevron.left" : "chevron.right")
+                                    .font(.headline).frame(width: 14, height: 20)
+                            }.movieAction().help(delta < 0 ? "Previous featured title" : "Next featured title")
                         }
-                        Button(item.series == nil ? "More Info" : "View Episodes") { open(item) }
-                    }.controlSize(.large)
-                }.frame(maxWidth: 490, alignment: .leading).padding(32)
-            }
-            .overlay(alignment: .bottomTrailing) {
-                if picks.count > 1 {
-                    HStack {
-                        Button { feature = (feature + picks.count - 1) % picks.count } label: { Image(systemName: "chevron.left") }
-                            .help("Previous featured title")
-                        Button { feature = (feature + 1) % picks.count } label: { Image(systemName: "chevron.right") }
-                            .help("Next featured title")
-                    }.controlSize(.large).padding(20)
-                }
-            }.clipShape(RoundedRectangle(cornerRadius: 22))
+                    }
+                }.controlSize(.large).padding(.top, 8)
+            }.padding(.horizontal, inset).padding(.bottom, max(31, height * 0.105))
+        }.frame(height: height).clipped()
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.32), value: index)
     }
 
     private func episodes(_ id: String) -> some View {
@@ -236,7 +282,7 @@ private struct Rail: View {
         ScrollViewReader { reader in
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    Text(title).font(.title2.bold())
+                    Text(title).font(.system(size: 23, weight: .bold)).tracking(-0.5)
                     Spacer()
                     ForEach([-1, 1], id: \.self) { delta in
                         Button {
@@ -244,7 +290,8 @@ private struct Rail: View {
                             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
                                 reader.scrollTo(items[page].id, anchor: .leading)
                             }
-                        } label: { Image(systemName: delta < 0 ? "chevron.left" : "chevron.right") }
+                        } label: { Image(systemName: delta < 0 ? "chevron.left" : "chevron.right").frame(width: 14, height: 16) }
+                        .movieAction().help(delta < 0 ? "Previous titles" : "More titles")
                     }
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -273,12 +320,16 @@ private struct MovieCard: View {
                     .aspectRatio(wide ? 16/9 : 2/3, contentMode: .fit)
                     .overlay(alignment: .bottom) {
                         if item.series == nil, let fraction = item.movie.watchedFraction {
-                            ProgressView(value: fraction).tint(.cyan).padding(8).background(.black.opacity(0.5))
+                            GeometryReader { track in
+                                Capsule().fill(.white.opacity(0.34))
+                                Capsule().fill(.white).frame(width: track.size.width * min(1, max(0, fraction)))
+                            }.frame(height: 4).padding(.horizontal, 13).padding(.bottom, 11)
+                                .padding(.top, 26).background(LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: .top, endPoint: .bottom))
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.cyan.opacity(hovering ? 1 : 0), lineWidth: 2))
-                Text(item.name).font(.headline).lineLimit(1)
+                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(hovering ? 0.85 : 0.11), lineWidth: hovering ? 2 : 1))
+                Text(item.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
                 Text(item.subtitle).foregroundStyle(.secondary).lineLimit(1)
             }.contentShape(Rectangle())
         }.buttonStyle(.plain).onHover { hovering = $0 }
