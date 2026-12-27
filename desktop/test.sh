@@ -16,8 +16,10 @@ mkdir -p "$MOVIESTREAM_PROFILE"
 if [[ "${1:-}" == "--integration" ]]; then
     export MOVIESTREAM_SERVER="$work/moviestream-server" TMDB_TOKEN=""
     python3 scripts/fetch-server.py "$(uname -m)" "$MOVIESTREAM_SERVER"
+    scripts/build-media.sh "$(uname -m)"
+    cp "build/media/$(uname -m)/"{ffmpeg,ffprobe} "$work/"
     mkdir -p "$work/media"
-    ffmpeg -loglevel error -f lavfi -i testsrc2=size=480x270:rate=15 -t 90 -c:v libx264 \
+    "$work/ffmpeg" -loglevel error -f lavfi -i testsrc2=size=480x270:rate=15 -t 90 -c:v libx264 \
         -preset ultrafast -movflags faststart "$work/media/Horizon (2026).mp4"
     cp assets/horizon.jpg "$work/media/Horizon (2026).jpg"
     cp "$work/media/Horizon (2026).mp4" "$work/media/River S01E01.mp4"
@@ -26,5 +28,5 @@ if [[ "${1:-}" == "--integration" ]]; then
 s=socket.socket()
 s.bind(("127.0.0.1",0))
 json.dump({"port":s.getsockname()[1]},open(sys.argv[1],"w"))' "$MOVIESTREAM_PROFILE/settings.json"
-    "$work/check" "$work/media"
+    PATH=/usr/bin:/bin "$work/check" "$work/media"
 fi

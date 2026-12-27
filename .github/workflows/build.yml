@@ -73,12 +73,22 @@ jobs:
     env:
       MOVIESTREAM_VERSION: ${{ needs.plan.outputs.version }}
       MOVIESTREAM_ARCH: arm64
-    runs-on: macos-26-intel
+    runs-on: macos-26
     defaults:
       run:
         working-directory: desktop
     steps:
       - uses: actions/checkout@v5
+
+      - name: Cache compiled media tools
+        uses: actions/cache@v5
+        with:
+          path: build/media/arm64
+          key: media-macos-arm64-${{ hashFiles('scripts/build-media.sh') }}
+      - name: Build media tools
+        run: |
+          command -v pkg-config || brew install pkgconf
+          ../scripts/build-media.sh arm64
 
       - name: Test Swift desktop features
         run: ./test.sh
@@ -137,6 +147,9 @@ jobs:
           xcrun stapler validate dist/MovieStream.dmg
           spctl --assess --type open --context context:primary-signature --verbose dist/MovieStream.dmg
 
+      - name: Test conversion with the bundled Mac tools
+        run: python3 ../scripts/test-media.py dist/MovieStream.app/Contents/MacOS
+
       - name: Exercise signed download verification and in-place update
         if: needs.plan.outputs.publish == 'true'
         run: |
@@ -151,6 +164,11 @@ jobs:
         with:
           name: moviestream-macos
           path: desktop/dist/MovieStream.dmg
+      - uses: actions/upload-artifact@v5
+        with:
+          name: moviestream-media-source
+          path: build/media/arm64/MovieStream-media-source.tar.gz
+          if-no-files-found: error
 
   android:
     needs: plan
@@ -193,8 +211,33 @@ jobs:
           path: android/dist/
           if-no-files-found: error
 
-  windows:
+  windows-media:
     needs: plan
+    if: inputs.testflight_version == ''
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v5
+        id: media
+        with:
+          path: build/media/windows-x64
+          key: media-windows-x64-${{ hashFiles('scripts/build-media.sh') }}
+      - name: Cross-compile self-contained Windows media tools
+        if: steps.media.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-mingw-w64-x86-64-win32 nasm pkg-config
+          scripts/build-media.sh windows-x64
+      - uses: actions/upload-artifact@v5
+        with:
+          name: windows-media-tools
+          path: |
+            build/media/windows-x64/*.exe
+            build/media/windows-x64/COPYING.GPLv2
+          if-no-files-found: error
+
+  windows:
+    needs: [plan, windows-media]
     if: inputs.testflight_version == ''
     env:
       MOVIESTREAM_VERSION: ${{ needs.plan.outputs.version }}
@@ -220,6 +263,10 @@ jobs:
         env:
           TMDB_TOKEN: ${{ secrets.TMDB_TOKEN }}
         run: python scripts/release-metadata.py windows
+      - uses: actions/download-artifact@v5
+        with:
+          name: windows-media-tools
+          path: build/media/windows-x64
       - name: Publish self-contained WinUI build
         run: |
           dotnet publish windows/MovieStream.csproj -c Release -r win-x64 -o build/windows -p:Version=$env:MOVIESTREAM_VERSION
@@ -272,17 +319,15 @@ jobs:
             Write-Host '::notice::Windows preview is unsigned. No Authenticode signature will be advertised.'
           }
           "signed=$env:SIGN_WINDOWS" >> $env:GITHUB_OUTPUT
-      - name: Install Windows hosting prerequisites
-        run: |
-          choco install ffmpeg --yes --no-progress
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Get-Command ffmpeg, ffprobe -ErrorAction Stop
-      - name: Test Windows startup and shutdown from the packaged update
+      - name: Test Windows startup, hosting and conversion from the packaged update
         run: |
           $package = Get-Item "dist/MovieStream-$env:MOVIESTREAM_VERSION-full.nupkg"
           $check = Join-Path $env:RUNNER_TEMP 'windows-launch'
           [System.IO.Compression.ZipFile]::ExtractToDirectory($package.FullName, $check)
           ./scripts/test-windows-launch.ps1 -Executable (Join-Path $check 'lib/app/MovieStream.exe')
+          python scripts/test-media.py (Join-Path $check 'lib/app')
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:PATH = (Join-Path $check 'lib/app') + ";" + $env:PATH
           python scripts/test-license.py (Join-Path $check 'lib/app/moviestream-server.exe')
       - uses: actions/upload-artifact@v5
         with:
@@ -432,7 +477,7 @@ jobs:
         run: |
           set -euo pipefail
           cd release
-          for asset in MovieStream.dmg MovieStream.apk MovieStream.aab *-Setup.exe *-full.nupkg releases.win.json; do
+          for asset in MovieStream.dmg MovieStream-media-source.tar.gz MovieStream.apk MovieStream.aab *-Setup.exe *-full.nupkg releases.win.json; do
             test -s "$asset"
           done
           sha256sum * > ../SHA256SUMS
@@ -448,6 +493,8 @@ jobs:
           * **iPhone, iPad and Apple TV** — Open MovieStream TV in TestFlight with your tester account.
           * **Android and Android TV** — Install MovieStream.apk. Approve future updates in the app.
           * **Windows x64** — $windows_note
+
+          Mac and Windows include FFmpeg and ffprobe. The corresponding FFmpeg, x264 and zlib sources and build script are in MovieStream-media-source.tar.gz.
 
           The AAB, update package and JSON feed are for distribution and updates. Use the APK or Windows installer for a first install.
           EOF

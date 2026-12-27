@@ -30,8 +30,11 @@ if ($assets.Count -ne 1 -or $assets[0].FileName -cne $package.Name -or
 $destination = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString())
 try {
     [System.IO.Compression.ZipFile]::ExtractToDirectory($package.FullName, $destination)
+    foreach ($notice in 'COPYING.GPLv2', 'media-tools.txt') {
+        Get-Item -LiteralPath (Join-Path $destination "lib/app/$notice") | Out-Null
+    }
     $files = @($installer)
-    foreach ($name in 'MovieStream.exe', 'MovieStream.dll', 'moviestream-server.exe', 'MovieStream_ExecutionStub.exe', 'Squirrel.exe') {
+    foreach ($name in 'MovieStream.exe', 'MovieStream.dll', 'moviestream-server.exe', 'ffmpeg.exe', 'ffprobe.exe', 'MovieStream_ExecutionStub.exe', 'Squirrel.exe') {
         $files += Get-Item -LiteralPath (Join-Path $destination "lib/app/$name")
     }
     if ($Preview) {

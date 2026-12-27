@@ -16,13 +16,17 @@ See the [native build and testing guide](native-apps.md) for the preview targets
 
 ## Desktop server dependency
 
-The Mac and Windows apps run a separate media server executable. No private repository access is required. The first build uses Python 3 and curl to download a pinned [v0.8.1 release](https://github.com/darasus/moviestream/releases/tag/v0.8.1) archive. [The download script](../scripts/fetch-server.py) verifies its SHA-256 digest before extracting the executable. Windows uses the full update package. Later builds can reuse the verified archive in `build/downloads/`.
+The Mac and Windows apps run a separate media server executable. No private repository access is required. The first build uses Python 3 and curl to download a pinned [server 0.8.4 release](https://github.com/darasus/moviestream/releases/tag/server-0.8.4) archive. [The download script](../scripts/fetch-server.py) verifies its SHA-256 digest before extracting the executable.
 
-For development with a different server, set `MOVIESTREAM_SERVER_BINARY` to an absolute path to a trusted executable for the target architecture. This overrides the download and checksum check. Use a single Mac architecture when testing a thin executable. Install FFmpeg and ffprobe on the host. The server and browser player are separate from the MIT-licensed app code.
+[The media build script](../scripts/build-media.sh) verifies pinned sources and builds standalone `ffmpeg` and `ffprobe` executables with x264 for software encoding and VideoToolbox on Mac. It caches downloads in `build/downloads/` and compiled tools in `build/media/<target>/`. Delete that target directory to force a rebuild. The apps put these tools next to the server and set the search path only for the server process.
+
+These FFmpeg builds include x264 and are distributed under GPL v2 or later. Each app includes [third-party notices](../scripts/media-tools.txt) and the license. The matching FFmpeg, x264 and zlib source archives and build script ship in `MovieStream-media-source.tar.gz` alongside the installers on the [release page](https://github.com/darasus/moviestream/releases).
+
+For development with a different server, set `MOVIESTREAM_SERVER_BINARY` to an absolute path to a trusted executable for the target architecture. This overrides the download and checksum check. Use a single Mac architecture when testing a thin executable. The server and browser player are separate from the MIT-licensed app code.
 
 ## The Mac app
 
-Install Xcode, Python 3 and FFmpeg. Build the Mac app and disk image with the bundle script.
+Install Xcode, Python 3 and pkg-config (`brew install pkgconf`). Intel and universal builds also need NASM (`brew install nasm`). Build the Mac app and disk image with the bundle script.
 
 ```sh
 (cd desktop && ./bundle.sh)

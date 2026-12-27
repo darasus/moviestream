@@ -25,20 +25,24 @@ xcodebuild -quiet -project ../apple/MovieStream.xcodeproj -scheme Mac -configura
   CODE_SIGNING_ALLOWED=NO MARKETING_VERSION="$version" build
 product="$build/Build/Products/Release/MovieStream.app"
 test "$(plutil -extract CFBundleShortVersionString raw "$product/Contents/Info.plist")" = "$version"
-test -x "$product/Contents/MacOS/moviestream-server"
-for binary in MovieStream moviestream-server; do
-  lipo "$product/Contents/MacOS/$binary" -verify_arch "$arch"
-done
 rm -rf "$app"
 ditto "$product" "$app"
-# Sign the server inside first, then the app around it.
-if [ "$identity" = "-" ]; then
-  codesign --force --sign - "$app/Contents/MacOS/moviestream-server"
-  codesign --force --sign - "$app"
-else
-  codesign --force --options runtime --timestamp --sign "$identity" "$app/Contents/MacOS/moviestream-server"
-  codesign --force --options runtime --timestamp --sign "$identity" "$app"
-fi
+# Sign nested executables first, then seal the app.
+sign() {
+  if [ "$identity" = "-" ]; then
+    codesign --force --sign - "$1"
+  else
+    codesign --force --options runtime --timestamp --sign "$identity" "$1"
+  fi
+}
+for binary in moviestream-server ffmpeg ffprobe; do
+  file="$app/Contents/MacOS/$binary"
+  test -x "$file"
+  lipo "$file" -verify_arch "$arch"
+  sign "$file"
+done
+lipo "$app/Contents/MacOS/MovieStream" -verify_arch "$arch"
+sign "$app"
 codesign --verify --deep --strict "$app"
 
 # The disk image: drag the app onto the Applications shortcut to install.

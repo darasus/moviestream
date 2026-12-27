@@ -1,0 +1,17 @@
+MovieStream runs ffmpeg and ffprobe as separate programs.
+
+FFmpeg 9.1, copyright the FFmpeg developers (https://ffmpeg.org/).
+These builds include x264 (31e19f92), copyright the x264 project
+(https://www.videolan.org/developers/x264.html). Both are distributed under
+the GNU General Public License, version 2 or later, without warranty.
+See COPYING.GPLv2 for the license terms.
+
+The Windows builds also include zlib 1.3.2, copyright Jean-loup Gailly
+and Mark Adler (https://zlib.net/).
+
+For the corresponding source, notices and build script, download
+MovieStream-media-source.tar.gz from the same MovieStream release at
+https://github.com/darasus/moviestream/releases. Extract it and run
+scripts/build-media.sh arm64 or x86_64 on macOS with Xcode, pkg-config
+and NASM, or scripts/build-media.sh windows-x64 on Ubuntu with make,
+pkg-config, NASM and the x86_64-w64-mingw32 GCC toolchain.

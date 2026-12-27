@@ -159,7 +159,14 @@ final class LibraryHost: ObservableObject {
         }
         process.arguments = args + [folder.path]
         var env = environment
-        env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:" + (env["PATH"] ?? "/usr/bin:/bin")
+        guard let bin = Bundle.main.executableURL?.deletingLastPathComponent(),
+              ["ffmpeg", "ffprobe"].allSatisfy({
+                  FileManager.default.isExecutableFile(atPath: bin.appendingPathComponent($0).path)
+              }) else {
+            show(DesktopError("MovieStream’s media tools are missing. Reinstall the app to share a library."))
+            return
+        }
+        env["PATH"] = bin.path + ":/usr/bin:/bin"
         // The release build supplies the same distributable metadata key as earlier servers.
         let metadataKey = "" // release metadata key
         if !metadataKey.isEmpty, env["TMDB_TOKEN"] == nil, environment["MOVIESTREAM_SERVER"] == nil {

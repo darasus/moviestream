@@ -25,8 +25,12 @@
     <Content Include="../assets/horizon.jpg" Link="horizon.jpg" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="Velopack" Version="1.2.161" />
     <Content Include="obj/moviestream-server.exe" Link="moviestream-server.exe" CopyToPublishDirectory="PreserveNewest" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../build/media/windows-x64/ffmpeg.exe;../build/media/windows-x64/ffprobe.exe;../build/media/windows-x64/COPYING.GPLv2;../scripts/media-tools.txt"
+             Link="%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="FetchServer" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('../build/media/windows-x64/ffmpeg.exe') Or !Exists('../build/media/windows-x64/ffprobe.exe')"
+           Text="Build the Windows media tools first with scripts/build-media.sh windows-x64 (see docs/native-apps.md)." />
     <Exec Command="python &quot;$(MSBuildProjectDirectory)/../scripts/fetch-server.py&quot; windows-x64 &quot;$(MSBuildProjectDirectory)/obj/moviestream-server.exe&quot;" />
   </Target>
 </Project>
