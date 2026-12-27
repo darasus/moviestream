@@ -31,6 +31,11 @@ internal sealed class LibraryHost : IDisposable
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
             ArgumentList = { "-stop-with-stdin", "-report-ready", "-advertise=false", folder }
         };
+        foreach (var tool in new[] { "ffmpeg.exe", "ffprobe.exe" })
+            if (!File.Exists(Path.Combine(AppContext.BaseDirectory, tool)))
+                throw new IOException("MovieStream’s media tools are missing. Reinstall the app to share a library.");
+        info.Environment["NoDefaultCurrentDirectoryInExePath"] = "1";
+        info.Environment["PATH"] = AppContext.BaseDirectory + ";" + Environment.SystemDirectory;
         var metadataKey = ""; // release metadata key
         if (metadataKey.Length > 0 && !info.Environment.ContainsKey("TMDB_TOKEN"))
             info.Environment["TMDB_TOKEN"] = metadataKey;
@@ -41,7 +46,7 @@ internal sealed class LibraryHost : IDisposable
         var line = await process.StandardOutput.ReadLineAsync();
         if (process != child) throw new OperationCanceledException();
         if (line is null || process.HasExited)
-            throw new IOException("Check that FFmpeg and ffprobe are on PATH and port 8765 is free. See the server log in Settings.");
+            throw new IOException("Check that port 8765 is free. See the server log in Settings.");
         var words = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         ushort port = ushort.Parse(words[0]);
         Folder = folder;

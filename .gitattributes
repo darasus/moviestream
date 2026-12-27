@@ -1,1 +1,2 @@
 android/gradlew.bat text eol=crlf
+scripts/build-media.sh text eol=lf

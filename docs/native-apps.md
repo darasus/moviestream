@@ -12,7 +12,7 @@ The Mac DMG builds the Swift desktop client. The iPhone, iPad, Android, Android 
 
 ## Try a library
 
-Choose **Choose Folder** on Mac, **Choose folder** on Windows or run the [standalone server](../README.md#run-the-server). The desktop builds bundle the Go server. Install FFmpeg and ffprobe on the hosting computer and make them available on PATH. Only one host can bind port 8765 on the same machine. Sharing allows unauthenticated HTTP access to the selected library on your network. Only share on a trusted LAN.
+Choose **Choose Folder** on Mac, **Choose folder** on Windows or run the [standalone server](../README.md#run-the-server). The desktop builds include the Go server, FFmpeg and ffprobe. Only the standalone server needs FFmpeg and ffprobe on PATH. Only one host can bind port 8765 on the same machine. Sharing allows unauthenticated HTTP access to the selected library on your network. Only share on a trusted LAN.
 
 Choose a discovered server on your device or enter its address, for example `192.168.1.20:8765`. The Windows desktop app advertises its library and discovers other hosts over multicast DNS without installing Bonjour. If multicast is blocked, use the address in Settings. Allow incoming connections on your private network. The Android emulator can reach the development machine at `10.0.2.2:8765`.
 
@@ -22,7 +22,7 @@ Both desktop apps keep a shared folder online after you close the library window
 
 ## Apple builds
 
-Open the project for the target in Xcode. Use iOS 17+, tvOS 17+ or macOS 13+. Select a signing team when building for a physical Apple device. The Mac build script [downloads and verifies the server](development.md#desktop-server-dependency) with Python 3 and curl, then signs the embedded executable. The Swift Mac bundle uses the same identifier and settings file as the previous desktop app. Quit the old host before starting the new one.
+Open the project for the target in Xcode. Use iOS 17+, tvOS 17+ or macOS 13+. Select a signing team when building for a physical Apple device. The Mac build script [downloads and verifies the server](development.md#desktop-server-dependency) with Python 3 and curl, builds the media tools and signs all three executables. Install pkg-config and NASM with `brew install pkgconf nasm` before building the Mac scheme. The Swift Mac bundle uses the same identifier and settings file as the previous desktop app. Quit the old host before starting the new one.
 
 ```sh
 xcodebuild -project apple/MovieStream.xcodeproj -scheme iOS \
@@ -57,14 +57,22 @@ Both the Google Play bundle and the direct APK expose both the standard launcher
 
 ## Windows
 
-Use Windows x64, the .NET 10 SDK, Python 3 on PATH as `python`, curl and the Windows SDK. The project restores WinUI dependencies from NuGet and [installs the verified server](development.md#desktop-server-dependency) in the publish directory. Run from PowerShell in the repository root.
+Use Windows x64, the .NET 10 SDK, Python 3 on PATH as `python`, curl and the Windows SDK. The project restores WinUI dependencies from NuGet and [installs the verified server](development.md#desktop-server-dependency) in the publish directory. Build the media tools from the repository root on Ubuntu 24.04 (WSL works). CI uses the same cross-compile step. Run it again when the build script changes.
+
+```sh
+sudo apt-get update
+sudo apt-get install -y build-essential curl xz-utils gcc-mingw-w64-x86-64-win32 nasm pkg-config
+bash scripts/build-media.sh windows-x64
+```
+
+With `build/media/windows-x64/` in place, run from PowerShell in the repository root.
 
 ```powershell
 dotnet publish windows/MovieStream.csproj -c Release -r win-x64 -o build/windows
 & .\build\windows\MovieStream.exe
 ```
 
-Keep the publish directory together. The main executable needs its DLLs, resources and `moviestream-server.exe`. For automatic updates use the installer from the [release workflow](../.github/workflows/build.yml).
+Keep the publish directory together. The main executable needs its DLLs, resources, `moviestream-server.exe`, `ffmpeg.exe` and `ffprobe.exe`. For automatic updates use the installer from the [release workflow](../.github/workflows/build.yml).
 
 ### Using the Windows app
 

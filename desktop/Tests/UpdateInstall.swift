@@ -30,7 +30,9 @@ struct UpdateInstall {
         let plist = try PropertyListSerialization.propertyList(from: info, format: nil) as? [String: Any]
         guard plist?["CFBundleShortVersionString"] as? String == release.version,
               PendingUpdate.signingTeam(copy) == team,
-              files.isExecutableFile(atPath: copy.appendingPathComponent("Contents/MacOS/moviestream-server").path) else {
+              ["moviestream-server", "ffmpeg", "ffprobe"].allSatisfy({
+                  files.isExecutableFile(atPath: copy.appendingPathComponent("Contents/MacOS/\($0)").path)
+              }) else {
             throw DesktopError("Unexpected update contents after installation.")
         }
         print("Verified MovieStream \(release.version) signature, checksum and installation on an isolated copy.")
