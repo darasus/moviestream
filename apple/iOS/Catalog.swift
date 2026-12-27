@@ -5,6 +5,8 @@ struct Catalog: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.displayScale) private var displayScale
     private var inset: CGFloat { sizeClass == .regular ? 20 : 16 }
     @State private var search = ""
     @State private var searching = false
@@ -32,10 +34,12 @@ struct Catalog: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                header
+                header.zIndex(1)
                 FilmstripScrollView(refresh: refresh) {
                     library
                 }
+                // Let artwork pass behind the header without moving the pull-to-refresh origin.
+                .scrollClipDisabled()
             }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: String.self) { id in
@@ -72,9 +76,9 @@ struct Catalog: View {
                 } label: { headerIcon("xmark") }
                 .accessibilityLabel("Close search")
             } else {
-                HStack(spacing: 6) {
-                    MovieStreamMark().frame(width: 34, height: 34)
-                    Text("MovieStream").font(.title2.bold()).tracking(-0.65)
+                HStack(spacing: 5) {
+                    MovieStreamMark().frame(width: 22, height: 22)
+                    Text("MovieStream").font(.headline).tracking(-0.4)
                         .lineLimit(1).minimumScaleFactor(0.65)
                 }.dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 Spacer(minLength: 0)
@@ -89,10 +93,18 @@ struct Catalog: View {
         .buttonStyle(.plain)
         .padding(.horizontal, inset).padding(.vertical, 5)
         .background {
-            RadialGradient(colors: [.indigo.opacity(0.18), .clear], center: .center,
-                           startRadius: 0, endRadius: 90)
-                .frame(width: 190, height: 180).frame(maxWidth: .infinity, alignment: .trailing)
-                .allowsHitTesting(false)
+            ZStack {
+                if reduceTransparency {
+                    Color.black
+                } else {
+                    Rectangle().fill(.ultraThinMaterial).opacity(0.82)
+                    Color.black.opacity(0.48)
+                }
+            }
+            .ignoresSafeArea(edges: .top)
+        }
+        .overlay(alignment: .bottom) {
+            Color.white.opacity(0.13).frame(height: 1 / displayScale)
         }
     }
 

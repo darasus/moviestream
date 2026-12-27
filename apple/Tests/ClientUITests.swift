@@ -32,6 +32,22 @@ final class ClientUITests: XCTestCase {
         let feature = app.buttons["featured-info"]
         XCTAssertTrue(feature.waitForExistence(timeout: 10))
         XCTAssertTrue(feature.label.contains("Horizon"))
+        let searchButton = app.buttons["Search"]
+        let headerY = searchButton.frame.midY
+        let featureY = feature.frame.midY
+        let drag = app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.38))
+        drag.press(forDuration: 0.1, thenDragTo: drag.withOffset(CGVector(dx: 0, dy: -130)),
+                   withVelocity: .slow, thenHoldForDuration: 0.4)
+        XCTAssertLessThan(feature.frame.midY, featureY - 40)
+        XCTAssertEqual(searchButton.frame.midY, headerY, accuracy: 1)
+        XCTAssertTrue(searchButton.isHittable)
+        XCTAssertTrue(app.buttons["Settings"].isHittable)
+        let scrolled = XCTAttachment(screenshot: app.screenshot())
+        scrolled.name = "Library under the translucent header"
+        scrolled.lifetime = .keepAlways
+        add(scrolled)
+        drag.press(forDuration: 0.1, thenDragTo: drag.withOffset(CGVector(dx: 0, dy: 140)),
+                   withVelocity: .slow, thenHoldForDuration: 0.4)
         let movie = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'continue-' AND label CONTAINS 'Horizon'")).firstMatch
         XCTAssertTrue(movie.waitForExistence(timeout: 10))
         let count = app.staticTexts["catalog-count"]
